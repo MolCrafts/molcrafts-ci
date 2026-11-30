@@ -258,20 +258,8 @@ gate_measure_rust() {
     set -e
     [ "$status" -eq 0 ] || exit "$status"
 
-    exe=$(cargo "${args[@]}" --no-run --message-format=json | python3 -c '
-    import json, sys
-    found = None
-    for line in sys.stdin:
-        try:
-            msg = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if msg.get("reason") == "compiler-artifact" and msg.get("executable") and (msg.get("profile") or {}).get("test"):
-            found = msg["executable"]
-    if not found:
-        raise SystemExit("no instrumented test executable")
-    print(found)
-    ')
+    exe=$(cargo "${args[@]}" --no-run --message-format=json |
+        "$MOLCI_PYTHON" "$MOLCI_CHECKS_DIR/cargo_test_executable.py")
     "$llvm/llvm-profdata" merge -sparse .ci-out/profraw/*.profraw -o .ci-out/coverage.profdata
     "$llvm/llvm-cov" export -format=lcov -instr-profile=.ci-out/coverage.profdata \
       -ignore-filename-regex='/\.cargo/registry/' -ignore-filename-regex='/rustlib/' \
