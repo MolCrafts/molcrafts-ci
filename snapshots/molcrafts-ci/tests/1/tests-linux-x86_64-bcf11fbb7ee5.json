@@ -1,0 +1,28 @@
+{
+  "manifest": {
+    "observation_id": null,
+    "producer": "pytest",
+    "profile": "linux-x86_64",
+    "provenance": {},
+    "record": "tests",
+    "schema_version": "3",
+    "source": {
+      "commit": "bcf11fbb7ee5e653e7335f33f56b026f8c280338",
+      "producer_version": null,
+      "ref": "refs/heads/master",
+      "repository": "MolCrafts/molcrafts-ci",
+      "run_attempt": 1,
+      "timestamp": "2026-12-01T09:19:19Z",
+      "workflow_run": 46615175571
+    },
+    "tracking": {
+      "enabled": true,
+      "generation": 1
+    }
+  },
+  "payload": {
+    "failed": 0,
+    "passed": 410,
+    "skipped": 0
+  }
+}
