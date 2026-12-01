@@ -243,39 +243,23 @@ gate_docs() {
 }
 
 gate_measure_rust() {
-    mkdir -p .ci-out/profraw
+    scratch
+    mkdir -p .ci-out
     sysroot=$(rustc --print sysroot)
     host=$(rustc -vV | awk '/^host: / { print $2 }')
     llvm=$sysroot/lib/rustlib/$host/bin
     export RUSTFLAGS="-C instrument-coverage"
-    export LLVM_PROFILE_FILE="$PWD/.ci-out/profraw/molrs-%p-%m.profraw"
+    export LLVM_PROFILE_FILE="$WORK/molrs-%p-%m.profraw"
     export CARGO_TERM_COLOR=never
     args=(--locked mrs-test)
 
-    set +e
     cargo "${args[@]}" -- --color=never | tee .ci-out/cargo-test.log
-    status=${PIPESTATUS[0]}
-    set -e
-    [ "$status" -eq 0 ] || exit "$status"
 
-    exe=$(cargo "${args[@]}" --no-run --message-format=json | python3 -c '
-    import json, sys
-    found = None
-    for line in sys.stdin:
-        try:
-            msg = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if msg.get("reason") == "compiler-artifact" and msg.get("executable") and (msg.get("profile") or {}).get("test"):
-            found = msg["executable"]
-    if not found:
-        raise SystemExit("no instrumented test executable")
-    print(found)
-    ')
-    "$llvm/llvm-profdata" merge -sparse .ci-out/profraw/*.profraw -o .ci-out/coverage.profdata
+    exe=$(cargo "${args[@]}" --no-run --message-format=json |
+        "$MOLCI_PYTHON" "$MOLCI_CHECKS_DIR/cargo_test_executable.py")
+    "$llvm/llvm-profdata" merge -sparse "$WORK"/*.profraw -o .ci-out/coverage.profdata
     "$llvm/llvm-cov" export -format=lcov -instr-profile=.ci-out/coverage.profdata \
-      -ignore-filename-regex='/\.cargo/registry/' -ignore-filename-regex='/rustlib/' \
-      "$exe" > .ci-out/lcov.info
+      "$exe" "$PWD/crates/molrs" > .ci-out/lcov.info
 }
 
 # Host-compatible release preflights; publication remains in release.yml.
