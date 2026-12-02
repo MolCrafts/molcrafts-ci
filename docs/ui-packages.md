@@ -1,6 +1,6 @@
 # Dashboard UI packages
 
-The React dashboard imports its controls, icons and styles directly from
+The React dashboard imports its Fluent controls, icons and styles directly from
 Microsoft Fluent UI. The pinned versions are `@fluentui/react-components`
 9.75.3 and `@fluentui/react-icons` 2.0.347. The dashboard owns its layout
 and its teal brand ramp in `site/src/styles/brand.ts`. One color-mode
@@ -17,7 +17,7 @@ and SHA-256 from the producer’s `SHA256SUMS`. [Provenance manifest](../site/ve
 
 | Package | Role |
 | --- | --- |
-| `@molcrafts/ui` (development) | Verifies the approved release set, including the shadow-host entry |
+| `@molcrafts/ui` | Renders dashboard errors through the shared `@molcrafts/ui/react-error` entry |
 | `@molcrafts/ui-vega` | Chart rendering and theme integration |
 | `@molcrafts/ui-vega-lite` | Compiles the dashboard's trend specifications for Vega |
 | `@molcrafts/ui-conformance` | Development command that checks the dashboard against the Fluent UI constitution |

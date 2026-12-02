@@ -25,6 +25,7 @@
   "dependencies": {
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-icons": "2.0.347",
+    "@molcrafts/ui": "file:vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
     "@molcrafts/ui-vega": "file:vendor/ui/molcrafts-ui-vega-0.2.0-alpha.0.tgz",
     "@molcrafts/ui-vega-lite": "file:vendor/ui/molcrafts-ui-vega-lite-0.2.0-alpha.0.tgz",
     "react": "^19.2.8",
@@ -33,7 +34,6 @@
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
     "@biomejs/biome": "2.4.16",
-    "@molcrafts/ui": "file:vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
     "@molcrafts/ui-conformance": "file:vendor/ui/molcrafts-ui-conformance-0.2.0-alpha.0.tgz",
     "@playwright/test": "1.64.0",
     "@rsbuild/core": "^2.1.10",

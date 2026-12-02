@@ -20,11 +20,12 @@ import {
   typographyStyles,
 } from "@fluentui/react-components";
 import { ArrowClockwiseRegular, Pulse20Regular } from "@fluentui/react-icons";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { OperationsDock } from "@/components/operations-dock";
 import { ProfileSelect } from "@/components/profile-select";
 import { ThemeCommand } from "@/components/theme-command";
-import { EmptyState, ErrorState } from "@/components/view-state";
+import { EmptyState } from "@/components/view-state";
 import { loadIndexListing, projectsFromListing } from "@/lib/index-data";
 import { ProjectRecordsProvider, useProjectRecords } from "@/lib/project-records";
 import { useThemePreference } from "@/lib/theme-preference";
@@ -314,14 +315,14 @@ function Workbench({
               <div className={styles.panel}>
                 {loadError ? (
                   <div className={styles.indexError}>
-                    <ErrorState title="Could not load the project index." detail={loadError} />
+                    <ErrorBar sentence="Could not load the project index." detail={loadError} />
                   </div>
                 ) : projects === null ? (
                   <Spinner label="Loading projects…" />
                 ) : selected && active ? (
                   <div id="record-panel" role="tabpanel" aria-labelledby={`tab-${active.id}`}>
                     {error ? (
-                      <ErrorState title="Could not load the project records." detail={error} />
+                      <ErrorBar sentence="Could not load the project records." detail={error} />
                     ) : (
                       <active.Component key={`${selected.id}/${active.id}`} />
                     )}

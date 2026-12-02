@@ -5,9 +5,10 @@
  * payload shape differs per record. These are pure functions over an already
  * fetched snapshot so the rules stay readable and testable.
  */
+import type { ErrorBarOptions } from "@molcrafts/ui/react-error";
 import { formatMeasure, type MeasureReading, metricLabel, type Payload } from "@/lib/payload";
 import type { IndexEntry, Snapshot } from "@/lib/snapshot-data";
-import { invalidBenchmarkDetail } from "./scientific-benchmark";
+import { SCIENTIFIC_BENCHMARK_SCHEMA } from "./scientific-benchmark";
 
 /** States that a published CI record can report. */
 const presentation = {
@@ -45,7 +46,7 @@ export function hasMeasure(point: HistoryPoint): point is MeasuredPoint {
 
 export interface RecordSummary extends RecordVerdict {
   record: string;
-  problem?: string;
+  problem?: ErrorBarOptions;
   entries: IndexEntry[];
   profiles: string[];
   entry: IndexEntry | null;
@@ -135,6 +136,17 @@ function toHistory(bodies: { entry: IndexEntry; snapshot: Snapshot }[]): History
   }));
 }
 
+export function recordBodyProblem(record: string, detail: string): ErrorBarOptions {
+  return { sentence: `Could not load the ${record} record.`, detail };
+}
+
+export function invalidBenchmarkProblem(record: string): ErrorBarOptions {
+  return {
+    ...recordBodyProblem(record, `Expected schema: ${SCIENTIFIC_BENCHMARK_SCHEMA}`),
+    explanation: "The published scientific benchmark does not match the supported campaign schema.",
+  };
+}
+
 /**
  * A record whose index could not be read.
  *
@@ -148,7 +160,7 @@ export function unreadable(record: string, reason: string): RecordSummary {
     entry: null,
     profiles: [],
     history: [],
-    problem: reason,
+    problem: { sentence: `Could not load the ${record} index.`, detail: reason },
     headline: "—",
     status: "Index unavailable",
   };
@@ -204,10 +216,13 @@ export async function summarise(
           ...verdictOf(snapshot.payload),
           ...(snapshot.payload.kind === "scientific" && !snapshot.payload.benchmark
             ? {
-                problem: invalidBenchmarkDetail,
+                problem: invalidBenchmarkProblem(record),
               }
             : {}),
         }
-      : { status: "Body unavailable" as const, problem: snapshot.error }),
+      : {
+          status: "Body unavailable" as const,
+          problem: recordBodyProblem(record, snapshot.error),
+        }),
   };
 }

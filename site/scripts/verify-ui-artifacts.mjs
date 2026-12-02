@@ -11,9 +11,9 @@ assert.deepEqual(Object.keys(metadata).sort(), ["baseCommit", "packages", "repos
 assert.equal(metadata.repository, "https://github.com/MolCrafts/molcrafts-ui");
 assert.equal(metadata.baseCommit, "b631552");
 assert.equal(metadata.state, "uncommitted-working-tree");
-// Resolve a public entry from each installed archive, including the host-only QA artifact.
+// Resolve a public entry from each installed archive, using the dashboard’s runtime and conformance entries.
 const expected = new Map([
-  ["@molcrafts/ui", import.meta.resolve("@molcrafts/ui/shadow")],
+  ["@molcrafts/ui", import.meta.resolve("@molcrafts/ui/react-error")],
   ["@molcrafts/ui-vega", import.meta.resolve("@molcrafts/ui-vega")],
   ["@molcrafts/ui-vega-lite", import.meta.resolve("@molcrafts/ui-vega-lite")],
   ["@molcrafts/ui-conformance", import.meta.resolve("@molcrafts/ui-conformance")],

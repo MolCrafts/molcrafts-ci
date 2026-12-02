@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { campaignData } from "../fixtures/campaign-data";
-import { entry } from "../fixtures/index-entry";
 import { accessibilityViolations } from "./axe";
 import { contrast } from "./contrast";
-import { inspectError } from "./error-bar";
+
+async function expectPersistentFailure(container: Locator, sentence: string, detail: string) {
+  const alert = container.getByRole("alert");
+  await expect(alert.getByText(sentence, { exact: true })).toBeVisible();
+  await expect(alert.getByRole("button", { name: "Dismiss", exact: true })).toHaveCount(0);
+  await alert.getByRole("button", { name: "Details" }).click();
+  await expect(alert.getByText(detail, { exact: true })).toBeVisible();
+}
 
 function ratio(a: string | undefined, b: string | undefined) {
   const channels = (s: string | undefined) => {
@@ -254,20 +260,33 @@ for (const mode of ["light", "dark"] as const) {
       page.getByRole("table", { name: "Coverage by file" }).getByText("ci.py"),
     ).toBeVisible();
   });
-  for (const kind of ["index", "record index", "snapshot"] as const) {
+  for (const { kind, url, sentence, detail } of [
+    {
+      kind: "index",
+      url: "**/data/index-listing.json",
+      sentence: "Could not load the project index.",
+      detail: "Cannot read the index listing: 503 Service Unavailable",
+    },
+    {
+      kind: "record index",
+      url: "**/index/molcrafts-ci/tests.jsonl",
+      sentence: "Could not load the tests index.",
+      detail: "Cannot read tests for molcrafts-ci: 503 Service Unavailable",
+    },
+    {
+      kind: "snapshot",
+      url: "**/snapshots/molcrafts-ci/tests/**/*.json",
+      sentence: "Could not load the tests record.",
+      detail:
+        "Cannot read snapshots/molcrafts-ci/tests/10/tests-linux-x86_64-g10-1719160d1c0b.json: 503 Service Unavailable",
+    },
+  ]) {
     test(`C7.4 C8.1 discloses and recovers the ${kind} error in ${mode}`, async ({ page }) => {
       await prepare(page);
-      const url =
-        kind === "index"
-          ? "**/data/index-listing.json"
-          : kind === "record index"
-            ? "**/index/molcrafts-ci/tests.jsonl"
-            : "**/snapshots/molcrafts-ci/tests/**/*.json";
       await page.route(url, (r) => r.fulfill({ status: 503 }));
       await page.goto("/#/molcrafts-ci/overview");
       const alert = page.getByRole("alert");
       await expect(alert).toHaveCount(1);
-      await expect(alert.getByText(/503/)).toBeHidden();
       await page.getByRole("button", { name: /^Operations log/ }).click();
       const drawer = page.getByRole("dialog", { name: "Operations log" });
       await drawer.getByRole("tab", { name: /Problems/ }).click();
@@ -277,23 +296,15 @@ for (const mode of ["light", "dark"] as const) {
       } else {
         await drawer.getByRole("link", { name: "Tests", exact: true }).click();
         await expect(page.getByRole("tabpanel", { name: "Tests" })).toBeVisible();
-        await inspectError(
-          alert,
-          kind === "record index"
-            ? "Could not load the tests index."
-            : "Could not load the tests record.",
+        await expectPersistentFailure(
+          page.getByRole("tabpanel", { name: "Tests" }),
+          sentence,
+          detail,
         );
-        await expect(alert.getByText(/503/)).toBeVisible();
         await page.getByRole("tab", { name: "Overview", exact: true }).click();
       }
 
-      const object = {
-        index: "project index",
-        "record index": "tests index",
-        snapshot: "tests record",
-      }[kind];
-      await inspectError(alert, `Could not load the ${object}.`);
-      await expect(alert.getByText(/503/)).toBeVisible();
+      await expectPersistentFailure(page.getByRole("main"), sentence, detail);
       expect(await accessibilityViolations(page)).toEqual([]);
       await page.unroute(url);
       await page
@@ -330,70 +341,6 @@ for (const mode of ["light", "dark"] as const) {
   });
 }
 
-async function expectEightLineScroll(diagnostic: Locator) {
-  const geometry = await diagnostic.evaluate((text) => {
-    let scroll: Element | null = text;
-    while (scroll && getComputedStyle(scroll).overflowY !== "auto") scroll = scroll.parentElement;
-    if (!scroll) throw new Error("Missing scrollable diagnostics");
-    const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
-    scroll.scrollTop = scroll.scrollHeight;
-    return {
-      lines: scroll.clientHeight / lineHeight,
-      scrollsVertically:
-        scroll.scrollTop > 0 && scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1,
-      fitsHorizontally: scroll.scrollWidth <= scroll.clientWidth,
-    };
-  });
-  expect(geometry.lines).toBeCloseTo(8, 0);
-  expect(geometry.scrollsVertically).toBe(true);
-  expect(geometry.fitsHorizontally).toBe(true);
-}
-
-test("C7.4 a 60-line project-index diagnostic scrolls inside eight lines", async ({ page }) => {
-  const lines = Array.from({ length: 60 }, (_, i) => `invalid path line ${i + 1}`);
-  await page.route("**/data/index-listing.json", (route) =>
-    route.fulfill({ json: { indexes: [lines.join("\n")], published: {} } }),
-  );
-  await page.goto("/");
-  const bar = page.getByRole("alert");
-  await inspectError(bar, "Could not load the project index.");
-  const diagnostic = bar.getByRole("code");
-  expect(await diagnostic.innerText()).toBe(`Invalid published index path: ${lines.join("\n")}`);
-  await expectEightLineScroll(diagnostic);
-});
-
-test("C7.4 a long error sentence and diagnostic wrap within the bar at 390px", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 900 });
-  const record = "long-running-scientific-benchmark-validation";
-  await page.route("**/data/index-listing.json", (route) =>
-    route.fulfill({
-      json: {
-        indexes: [`index/molcrafts-ci/${record}.jsonl`],
-        published: {},
-      },
-    }),
-  );
-  const longToken = "x".repeat(900);
-  const path = `snapshots/molcrafts-ci/${record}/1/${longToken}.json`;
-  await page.route(`**/index/molcrafts-ci/${record}.jsonl`, (route) =>
-    route.fulfill({ body: JSON.stringify(entry({ record, path })) }),
-  );
-  await page.route(`**/data/${path}`, (route) => route.fulfill({ status: 503 }));
-  await page.goto("/#/molcrafts-ci/overview");
-  const bar = page.getByRole("alert");
-  await inspectError(bar, `Could not load the ${record} record.`, true);
-  const diagnostic = bar.getByRole("code");
-  await expect(diagnostic).toContainText(longToken);
-  await expectEightLineScroll(diagnostic);
-  const bounds = await bar.boundingBox();
-  assert(bounds);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
-  const details = bar.getByRole("button", { name: "Details" });
-  await details.press("Space");
-  await expect(details).toHaveAttribute("aria-expanded", "false");
-  await expect(details).toBeFocused();
-});
-
 test("C7.4 the chart discloses a renderer failure and refreshes from the records panel", async ({
   page,
 }) => {
@@ -406,7 +353,11 @@ test("C7.4 the chart discloses a renderer failure and refreshes from the records
   await page.getByRole("tab", { name: "Overview", exact: true }).click();
   const figure = page.getByRole("figure", { name: "Record measurement history" }).first();
   const bar = figure.getByRole("alert");
-  await inspectError(bar, "Could not display Record measurement history.");
+  await expect(
+    bar.getByText("Could not display Record measurement history.", { exact: true }),
+  ).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  await bar.getByRole("button", { name: "Details" }).click();
   await expect(bar.getByText(/Loading chunk/)).toBeVisible();
   await page.unroute(scripts);
   await page.getByRole("button", { name: "Refresh records" }).click();

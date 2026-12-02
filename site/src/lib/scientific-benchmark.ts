@@ -2,9 +2,6 @@ import { asRecord } from "./json-object";
 
 export const SCIENTIFIC_BENCHMARK_SCHEMA = "atomiverse.scientific-benchmark/1";
 
-export const invalidBenchmarkDetail =
-  "The published scientific benchmark does not match the supported campaign schema.";
-
 export interface ScientificBenchmark {
   schema: typeof SCIENTIFIC_BENCHMARK_SCHEMA;
   campaign_id: string;
