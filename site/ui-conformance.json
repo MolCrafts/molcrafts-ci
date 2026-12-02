@@ -1,0 +1,12 @@
+{
+  "host": "react",
+  "roots": ["src"],
+  "brand": "src/styles/brand.ts",
+  "libraries": {
+    "@molcrafts/ui-vega-lite": "Compiles record measurement histories",
+    "@molcrafts/ui-vega": "Renders the compiled Vega charts"
+  },
+  "plainCss": {
+    "src/styles/document.css": "Apply the root Fluent theme to body and reset semantic element defaults (C3.7)"
+  }
+}

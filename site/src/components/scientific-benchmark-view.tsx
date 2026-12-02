@@ -1,60 +1,254 @@
-import type { JSX } from "react";
 import {
-  ContentSection, MeasureBand, Table, TableBody, TableCell,
-  TableHead, TableHeader, TableRow,
-} from "@molcrafts/ui";
-import type { ScientificBenchmark } from "@/lib/payload";
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  makeStyles,
+  tokens,
+  typographyStyles,
+} from "@fluentui/react-components";
+import { ErrorCircleFilled } from "@fluentui/react-icons";
+import { Fragment } from "react";
+import { asRecord } from "@/lib/json-object";
+import { metricLabel } from "@/lib/payload";
+import type { ScientificBenchmark } from "@/lib/scientific-benchmark";
+import { useRecordStyles } from "@/styles/records";
+import { ResponsiveTable, type TableColumn } from "./responsive-table";
+import { StatusBadge } from "./status-badge";
 
-/** A producer-owned scientific matrix, with the actual campaign environment. */
-export function ScientificBenchmarkView({ benchmark: b }: { benchmark: ScientificBenchmark }): JSX.Element {
-  const s = b.summary, e = b.environment;
-  const show = (value: unknown): string => value == null ? "unknown" : typeof value === "object" ? JSON.stringify(value) : String(value);
+const useStyles = makeStyles({
+  kv: {
+    display: "grid",
+    gridTemplateColumns: "max-content minmax(0,1fr)",
+    gap: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalXXL}`,
+    maxWidth: "48rem",
+    "& dt": { color: tokens.colorNeutralForeground3 },
+  },
+  evidence: {
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    fontFamily: tokens.fontFamilyMonospace,
+  },
+  failure: { color: tokens.colorStatusDangerForeground1, verticalAlign: "middle" },
+  note: {
+    ...typographyStyles.caption1,
+    display: "block",
+    whiteSpace: "normal",
+    maxWidth: "32ch",
+    minWidth: "12ch",
+    overflowWrap: "anywhere",
+  },
+});
+type Result = ScientificBenchmark["results"][number];
+interface MatrixRow {
+  methodSpan: number;
+  method: string;
+  id: string;
+  system: string;
+  systemId: string;
+  hardware: string;
+  reference: string | undefined;
+  results: Map<string, Result>;
+}
+
+function matrixRows(b: ScientificBenchmark): MatrixRow[] {
+  return b.matrix.rows.flatMap((method) => {
+    const systems = new Map<string, Map<string, Result>>();
+    for (const result of b.results.filter((r) => r.row_id === method.id)) {
+      const row = systems.get(result.system_id) ?? new Map<string, Result>();
+      row.set(result.participant_id, result);
+      systems.set(result.system_id, row);
+    }
+    const parts = method.notes.split(";").map((s) => s.trim());
+    // The producer enumerates result cells in method, system, participant order.
+    return Array.from(systems, ([systemId, results], i) => ({
+      id: JSON.stringify([method.id, systemId]),
+      method: method.label,
+      methodSpan: i === 0 ? systems.size : 0,
+      system: method.systems[i] ?? systemId,
+      systemId,
+      results,
+      hardware: parts.filter((p) => !p.startsWith("reference=")).join(" · "),
+      reference: parts.find((p) => p.startsWith("reference="))?.slice(10),
+    }));
+  });
+}
+export function ScientificBenchmarkView({ benchmark: b }: { benchmark: ScientificBenchmark }) {
+  const styles = useStyles(),
+    records = useRecordStyles(),
+    s = b.summary,
+    e = b.environment;
+  const rows = matrixRows(b),
+    columns: TableColumn<MatrixRow>[] = [
+      { heading: "Method", rowSpan: (r) => r.methodSpan, render: (r) => r.method },
+      {
+        heading: "System",
+        render: (r) => (
+          <>
+            {r.system}
+            <small className={styles.note}>
+              <code className={records.code}>{r.systemId}</code>
+            </small>
+          </>
+        ),
+      },
+    ];
+  for (const group of b.matrix.columns) {
+    columns.push(
+      {
+        group,
+        heading: "Status",
+        render: (r) => {
+          const v = r.results.get(group);
+          if (!v) return "—";
+          const note =
+            typeof v.reason === "string"
+              ? v.reason
+              : v.status !== "completed"
+                ? metricLabel(v.status)
+                : null;
+          return (
+            <>
+              <StatusBadge
+                state={
+                  v.numerical === "pass"
+                    ? "Passed"
+                    : v.numerical === "fail"
+                      ? "Failed"
+                      : "Unverified"
+                }
+              />
+              {note && <small className={styles.note}>{note}</small>}
+            </>
+          );
+        },
+      },
+      {
+        group,
+        heading: "Time (s)",
+        numeric: true,
+        render: (r) => {
+          const time = asRecord(r.results.get(group)?.timing)?.median_seconds;
+          return typeof time === "number" ? time : "—";
+        },
+      },
+    );
+    const compared = rows.filter(
+      (r) => r.results.has(group) && r.reference && r.reference !== group,
+    );
+    if (compared.length) {
+      const refs = new Set(compared.map((r) => r.reference));
+      columns.push({
+        group,
+        heading: refs.size === 1 ? `vs ${compared[0]?.reference}` : "Speedup",
+        numeric: true,
+        render: (r) => {
+          const speedup = r.results.get(group)?.speedup;
+          return typeof speedup === "number"
+            ? `${speedup}×${refs.size > 1 ? ` vs ${r.reference}` : ""}`
+            : "—";
+        },
+      });
+    }
+  }
+  columns.push({ heading: "Hardware", rowSpan: (r) => r.methodSpan, render: (r) => r.hardware });
   const gpus = e.gpus as unknown[];
-  const hardware = `H1: CPU=${show(e.cpu_model)}; physical cores=${show(e.physical_cores)}; logical CPUs=${show(e.logical_cpus)}; requested OMP/BLAS threads=${b.threads}; GPU=${gpus.length ? gpus.map(show).join("; ") : e.gpu_query_available === false ? "not observed" : "none detected"}; host RAM=${show(e.host_memory_bytes)} bytes; OS=${show(e.os)}; Python=${show(e.python)}; warm samples=${b.repeats}; warmup(s)/sample=${b.warmup}; ${b.started}.`;
+  const hardware = {
+    CPU:
+      [
+        e.cpu_model,
+        e.physical_cores != null && `${e.physical_cores} physical cores`,
+        e.logical_cpus != null && `${e.logical_cpus} logical`,
+      ]
+        .filter(Boolean)
+        .join(" · ") || "Unknown",
+    Threads: `${b.threads} OMP/BLAS`,
+    GPU: gpus.length
+      ? gpus.map((g) => (typeof g === "string" ? g : JSON.stringify(g))).join(", ")
+      : e.gpu_query_available === false
+        ? "Not observed"
+        : "None detected",
+    Memory:
+      typeof e.host_memory_bytes === "number"
+        ? `${Number((e.host_memory_bytes / 2 ** 30).toPrecision(4))} GiB`
+        : "Unknown",
+    System: `${e.os} · Python ${e.python}`,
+    Sampling: `${b.repeats} warm samples · ${b.warmup} warmup${b.warmup === 1 ? "" : "s"} per sample`,
+    Measured: b.started.replace("T", " ").replace(/:00Z$/, " UTC"),
+  };
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <p className="break-all text-label text-muted-foreground">Campaign: {b.campaign_id}</p>
-      <MeasureBand measures={[
-        { label: "Required", value: String(s.required) },
-        { label: "Numerical passed", value: String(s.passed), tone: "completed" },
-        { label: "Numerical failed", value: String(s.failed), tone: "failed" },
-        { label: "Incomplete", value: String(s.incomplete), tone: "warning" },
-        { label: "Optional unavailable", value: String(s.optional_unavailable), tone: "cancelled" },
-        { label: "Performance regressions", value: String(s.performance_regressions), tone: s.performance_regressions ? "failed" : "ready" },
-      ]} />
-      <p className="text-label">Historical comparison: {s.historical_status}. Times are warm end-to-end seconds; ratios and eligibility come from the producer.</p>
-      <ContentSection title="Scientific benchmark matrix">
-        <div className="min-w-0 max-w-full overflow-x-auto">
-          <Table className="min-w-[60rem]" aria-label="Scientific benchmark matrix" tabIndex={0}>
-            <TableHeader><TableRow>
-              <TableHead>Method / model / task</TableHead><TableHead>Systems</TableHead>
-              {b.matrix.columns.map(col => <TableHead key={col}>{col}</TableHead>)}
-              <TableHead>Hardware / environment</TableHead>
-            </TableRow></TableHeader>
-            <TableBody>{b.matrix.rows.map(row => <TableRow key={row.id}>
-              <TableCell className="align-top whitespace-normal"><span title={row.id}>{row.label}</span></TableCell>
-              <TableCell className="align-top whitespace-normal">{row.systems.map((system, i) => <p key={i}>{system}</p>)}</TableCell>
-              {b.matrix.columns.map(col => <TableCell key={col} className="min-w-64 align-top whitespace-normal break-words">
-                {row.values[col]!.map((value, i) => <p key={i}>{value}</p>)}
-              </TableCell>)}
-              <TableCell className="min-w-48 align-top whitespace-normal">{row.notes}</TableCell>
-            </TableRow>)}</TableBody>
-          </Table>
-        </div>
-        <p className="mt-3 text-label text-muted-foreground">{hardware}</p>
-      </ContentSection>
-      <details className="min-w-0 rounded border border-border p-3">
-        <summary className="cursor-pointer">Actual environment and protocol</summary>
-        <pre className="mt-3 max-w-full overflow-auto whitespace-pre-wrap break-words text-label">{JSON.stringify({ environment: e, source: b.source, protocol: b.protocol, threads: b.threads, repeats: b.repeats, warmup: b.warmup, started: b.started }, null, 2)}</pre>
-      </details>
-      <details className="min-w-0 rounded border border-border p-3">
-        <summary className="cursor-pointer">Roadmap evidence</summary>
-        <pre className="mt-3 max-w-full overflow-auto whitespace-pre-wrap break-words text-label">{JSON.stringify(b.roadmap, null, 2)}</pre>
-      </details>
-      <details className="min-w-0 rounded border border-border p-3">
-        <summary className="cursor-pointer">Execution results and observations</summary>
-        <pre className="mt-3 max-w-full overflow-auto whitespace-pre-wrap break-words text-label">{JSON.stringify(b.results, null, 2)}</pre>
-      </details>
+    <div className={records.section}>
+      <dl className={records.facts}>
+        {Object.entries({
+          Required: s.required,
+          "Numerical passed": s.passed,
+          "Numerical failed": s.failed,
+          Incomplete: s.incomplete,
+          "Optional unavailable": s.optional_unavailable,
+          "Performance regressions": s.performance_regressions,
+          Baseline:
+            s.historical_status === "unbaselined" ? "None" : metricLabel(s.historical_status),
+        }).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className={records.value}>
+              {value}{" "}
+              {label === "Numerical failed" && s.failed > 0 && (
+                <ErrorCircleFilled className={styles.failure} />
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <section className={records.section}>
+        <h2 className={records.heading}>
+          Scientific benchmark matrix{" "}
+          <span className={records.secondary}>Warm end-to-end seconds</span>
+        </h2>
+        <ResponsiveTable
+          label="Scientific benchmark matrix"
+          layout="matrix"
+          flexible="System"
+          rows={rows}
+          rowKey={(r) => r.id}
+          columns={columns}
+        />
+      </section>
+      <section className={records.section}>
+        <h2 className={records.heading}>
+          Hardware <span className={records.secondary}>H1</span>
+        </h2>
+        <dl className={styles.kv}>
+          {Object.entries(hardware).map(([label, value]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      </section>
+      <Accordion collapsible multiple>
+        {Object.entries({
+          "Actual environment and protocol": {
+            environment: e,
+            source: b.source,
+            protocol: b.protocol,
+            threads: b.threads,
+            repeats: b.repeats,
+            warmup: b.warmup,
+            started: b.started,
+          },
+          "Roadmap evidence": b.roadmap,
+          "Execution results and observations": b.results,
+        }).map(([title, data]) => (
+          <AccordionItem key={title} value={title}>
+            <AccordionHeader>{title}</AccordionHeader>
+            <AccordionPanel>
+              <pre className={styles.evidence}>{JSON.stringify(data, null, 2)}</pre>
+            </AccordionPanel>
+          </AccordionItem>
+        ))}
+      </Accordion>
     </div>
   );
 }

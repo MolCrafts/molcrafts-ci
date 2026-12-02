@@ -1,151 +1,71 @@
+import { Spinner } from "@fluentui/react-components";
 import { useEffect, useState } from "react";
-
 import { CommitLink } from "@/components/commit-link";
 import { HistorySelect } from "@/components/history-select";
 import { PayloadView } from "@/components/payload-view";
+import { RecordIssue } from "@/components/record-issue";
 import { RunLink } from "@/components/run-link";
-import { EmptyState, WorkSurface } from "@molcrafts/ui";
+import { EmptyState } from "@/components/view-state";
+import { useProjectRecords } from "@/lib/project-records";
+import type { IndexEntry, Snapshot } from "@/lib/snapshot-data";
 import { useUrlState } from "@/lib/use-url-state";
-import {
-  fetchRecordEntries,
-  fetchSnapshot,
-  newestFirst,
-  resolveRecord,
-  type IndexEntry,
-  type Snapshot,
-} from "@/lib/snapshot-data";
-import { recordMatches, type RecordDescriptor } from "./records";
-import type { RecordTabPanelProps, RecordTabPlugin, ProjectContext } from "./types";
+import { useRecordStyles } from "@/styles/records";
+import type { RecordDescriptor } from "./records";
+import type { RecordTabPlugin } from "./types";
 
-/**
- * One record's detail tab.
- *
- * This tab answers exactly one question: what does *this* generation say. The
- * reading of the payload is `PayloadView`'s, keyed on shape — so a record needs
- * no tab of its own unless it earns one.
- *
- * The full history is not here. It lives on the overview, where it is a series
- * with a direction rather than a list of identifiers, and the picker here only
- * has to reach the recent past. That split is what lets this fold be one
- * reading instead of a table competing with it.
- *
- * The header carries where this generation came from — commit, CI run, the
- * profile it was measured on and what produced it. Anything further is in the
- * Actions run.
- */
+/** The selected generation, its provenance and the producer’s payload. */
 export function makeRecordTab(opts: RecordDescriptor): RecordTabPlugin {
-  function RecordTab({ project }: RecordTabPanelProps) {
-    const record = resolveRecord(project.records, opts.aliases);
-    const [entries, setEntries] = useState<IndexEntry[] | null>(null);
-    const [activeId, setActiveId] = useState<string | null>(null);
-    const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-    const [snapshotSettled, setSnapshotSettled] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+  function RecordTab() {
+    const { records, readSnapshot } = useProjectRecords();
+    const record = records?.find((row) => row.record === opts.record);
+    const styles = useRecordStyles();
     const [url, setUrl] = useUrlState();
-
+    const active =
+      record?.entries.find((entry) => entry.snapshot_id === url.snapshot) ?? record?.entry;
+    const [loaded, setLoaded] = useState<{ entry: IndexEntry; snapshot: Snapshot } | null>(null);
     useEffect(() => {
-      if (!record) {
-        setEntries([]);
-        return;
-      }
-      let cancelled = false;
-      setEntries(null);
-      setError(null);
-      fetchRecordEntries(project.id, record)
-        .then((rows) => {
-          if (cancelled) return;
-          const sorted = newestFirst(rows);
-          setEntries(sorted);
-          // A shared link names a generation; a bare visit gets the newest.
-          const named = url.snapshot && sorted.find((e) => e.snapshot_id === url.snapshot);
-          setActiveId((named ? named.snapshot_id : sorted[0]?.snapshot_id) ?? null);
-        })
-        .catch((err: unknown) => {
-          if (!cancelled) {
-            setError(err instanceof Error ? err.message : String(err));
-            setEntries([]);
-          }
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [project.id, record]);
-
-    useEffect(() => {
-      const entry = entries?.find((e) => e.snapshot_id === activeId);
-      if (!entry) {
-        setSnapshot(null);
-        setSnapshotSettled(entries !== null);
-        return;
-      }
-      let cancelled = false;
-      setSnapshotSettled(false);
-      fetchSnapshot(entry).then((snap) => {
-        if (cancelled) return;
-        setSnapshot(snap);
-        setSnapshotSettled(true);
+      if (!active) return;
+      let current = true;
+      readSnapshot(active).then((snapshot) => {
+        if (current) setLoaded({ entry: active, snapshot });
       });
       return () => {
-        cancelled = true;
+        current = false;
       };
-    }, [entries, activeId]);
-
-    if (!record) {
-      return (
-        <div className="p-4">
-          <EmptyState title={`No ${opts.label} published`} />
-        </div>
-      );
-    }
-
-    if (error) {
-      return (
-        <div className="p-4">
-          <EmptyState title="Failed to load index" description={error} />
-        </div>
-      );
-    }
-
-    const hasEntries = entries === null || entries.length > 0;
-    const active = entries?.find((e) => e.snapshot_id === activeId) ?? null;
-
+    }, [active, readSnapshot]);
+    const snapshot = loaded?.entry === active ? loaded?.snapshot : undefined;
+    if (record?.status === "Index unavailable" && record.problem)
+      return <RecordIssue record={record} detail={record.problem} />;
+    if (!records) return <Spinner label="Loading record…" />;
+    if (!active || !record)
+      return <EmptyState title={`No ${opts.label.toLowerCase()} snapshots`} />;
     return (
-      <WorkSurface>
-        {!hasEntries ? (
-          <EmptyState title={`No ${opts.label} snapshots`} />
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border pb-3">
-              <HistorySelect
-                entries={entries}
-                selectedId={activeId}
-                onSelect={(snapshotId) => {
-                  setActiveId(snapshotId);
-                  // The address records the pick, so the view can be shared.
-                  setUrl({ snapshot: snapshotId });
-                }}
-              />
-              {active && (
-                <span className="flex min-w-0 flex-wrap items-center gap-x-3 text-label text-muted-foreground">
-                  <CommitLink repository={active.repository} commit={active.commit} />
-                  <RunLink repository={active.repository} run={active.workflow_run}>
-                    run
-                  </RunLink>
-                  {active.profile && <span>{active.profile}</span>}
-                  {active.producer && <span className="truncate">{active.producer}</span>}
-                </span>
-              )}
-            </div>
+      <div className={styles.section}>
+        <div className={styles.metadata}>
+          <HistorySelect
+            entries={record.entries}
+            selectedId={active.snapshot_id}
+            onSelect={(snapshot) => setUrl({ snapshot })}
+          />
 
-            <PayloadView
-              payload={snapshot?.payload ?? null}
-              loading={entries === null}
-              settled={snapshotSettled}
-              entry={active}
-            />
-          </>
+          <div className={styles.metadata}>
+            <CommitLink repository={active.repository} commit={active.commit} />
+            <RunLink repository={active.repository} run={active.workflow_run} />
+            <code className={styles.code}>{active.profile}</code>
+            <code className={styles.code}>{active.producer}</code>
+          </div>
+        </div>
+        {!snapshot ? (
+          <Spinner label="Loading snapshot…" />
+        ) : "error" in snapshot ? (
+          <RecordIssue
+            record={{ record: record.record, status: "Body unavailable" }}
+            detail={snapshot.error}
+          />
+        ) : (
+          <PayloadView payload={snapshot.payload} entry={active} />
         )}
-      </WorkSurface>
+      </div>
     );
   }
 
@@ -153,7 +73,7 @@ export function makeRecordTab(opts: RecordDescriptor): RecordTabPlugin {
     id: opts.id,
     label: opts.label,
     order: opts.order,
-    available: (ctx: ProjectContext) => recordMatches(ctx.records, opts.aliases),
+    record: opts.record,
     Component: RecordTab,
   };
 }

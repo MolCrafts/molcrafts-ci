@@ -1,34 +1,27 @@
-import { defineMock, defineMockData } from "rspack-plugin-mock/helper";
+import { defineMock } from "rspack-plugin-mock/helper";
+import type { IndexEntry } from "../src/lib/snapshot-data";
+import fixtures from "./fixtures.json";
 
-import { fixtures, type IndexEntry } from "./fixtures";
-
-const store = defineMockData("molcrafts-ci-fixtures", fixtures);
-
-function snapshotKey(params: Record<string, string>): string {
-  return `snapshots/${params.project}/${params.record}/${params.generation}/${params.file}`;
-}
-
-function toJsonl(rows: IndexEntry[]): string {
-  if (rows.length === 0) return "";
-  return `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
-}
+const entries: Record<string, IndexEntry[]> = fixtures.entries;
+const snapshots: Record<string, unknown> = fixtures.snapshots;
 
 export default defineMock([
   {
     url: "/data/index-listing.json",
     method: "GET",
     body: () => ({
-      indexes: store.value.indexes,
-      published: store.value.published ?? {},
+      indexes: fixtures.indexes,
+      published: fixtures.published,
     }),
   },
   {
     url: "/data/index/:project/:record.jsonl",
     method: "GET",
-    headers: { "Content-Type": "application/x-ndjson; charset=utf-8" },
-    body: ({ params }) => {
-      const key = `${params.project}/${params.record}`;
-      return toJsonl(store.value.entries[key] ?? []);
+    response(req, res) {
+      const rows = entries[`${req.params.project}/${req.params.record}`];
+      res.statusCode = rows ? 200 : 404;
+      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      res.end(rows ? rows.map((row) => JSON.stringify(row)).join("\n") : "Not Found");
     },
   },
   {
@@ -36,7 +29,10 @@ export default defineMock([
     method: "GET",
     // Like the CDN: a missing body is a 404, not a 200 with an error in it.
     response(req, res) {
-      const snapshot = store.value.snapshots?.[snapshotKey(req.params)];
+      const snapshot =
+        snapshots[
+          `snapshots/${req.params.project}/${req.params.record}/${req.params.generation}/${req.params.file}`
+        ];
       res.statusCode = snapshot ? 200 : 404;
       res.setHeader("Content-Type", snapshot ? "application/json" : "text/plain");
       res.end(snapshot ? JSON.stringify(snapshot) : "Not Found");

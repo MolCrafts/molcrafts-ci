@@ -1,13 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-
 import {
-  EMPTY_URL_STATE,
-  formatHash,
-  isNavigation,
-  mergeUrlState,
-  parseHash,
-  type UrlState,
-} from "@/lib/url-state";
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import { formatHash, isNavigation, mergeUrlState, parseHash, type UrlState } from "@/lib/url-state";
 
 export type UrlPatch = Partial<UrlState> | ((current: UrlState) => Partial<UrlState>);
 
@@ -26,9 +27,7 @@ const UrlStateContext = createContext<UrlStateValue | null>(null);
  * hand-edited address).
  */
 export function UrlStateProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<UrlState>(() =>
-    typeof window === "undefined" ? EMPTY_URL_STATE : parseHash(window.location.hash),
-  );
+  const [state, setState] = useState(() => parseHash(window.location.hash));
 
   useEffect(() => {
     const sync = () => setState(parseHash(window.location.hash));
@@ -41,18 +40,17 @@ export function UrlStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const update = useCallback((patch: UrlPatch) => {
-    setState((current) => {
-      // An updater form lets a caller decide against the live state — the
-      // index load needs "keep the project the link named, else pick one".
-      const resolved = typeof patch === "function" ? patch(current) : patch;
-      const next = mergeUrlState(current, resolved);
-      const hash = formatHash(next);
-      if (hash === window.location.hash) return next;
-      const url = `${window.location.pathname}${window.location.search}${hash}`;
-      if (isNavigation(current, resolved)) window.history.pushState(null, "", url);
-      else window.history.replaceState(null, "", url);
-      return next;
-    });
+    const current = parseHash(window.location.hash);
+    // An updater form lets a caller decide against the live state — the
+    // index load needs "keep the project the link named, else pick one".
+    const resolved = typeof patch === "function" ? patch(current) : patch;
+    const next = mergeUrlState(current, resolved);
+    const hash = formatHash(next);
+    if (hash === window.location.hash) return;
+    const url = `${window.location.pathname}${window.location.search}${hash}`;
+    if (isNavigation(current, resolved)) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+    setState(next);
   }, []);
 
   const value = useMemo<UrlStateValue>(() => [state, update], [state, update]);
