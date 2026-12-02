@@ -1,9 +1,9 @@
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import { metricLabel, type Payload } from "@/lib/payload";
-import { invalidBenchmarkDetail } from "@/lib/scientific-benchmark";
+import { invalidBenchmarkProblem } from "@/lib/record-summary";
 import type { IndexEntry } from "@/lib/snapshot-data";
 import { useRecordStyles } from "@/styles/records";
 import { CoverageFileTable, CoverageReading } from "./coverage-file-table";
-import { RecordIssue } from "./record-issue";
 import { ScientificBenchmarkView } from "./scientific-benchmark-view";
 import { EmptyState } from "./view-state";
 
@@ -14,10 +14,7 @@ export function PayloadView({ payload, entry }: { payload: Payload; entry: Index
     return benchmark ? (
       <ScientificBenchmarkView benchmark={benchmark} />
     ) : (
-      <RecordIssue
-        record={{ record: entry.record, status: "Invalid benchmark" }}
-        detail={invalidBenchmarkDetail}
-      />
+      <ErrorBar {...invalidBenchmarkProblem(entry.record)} />
     );
   }
 

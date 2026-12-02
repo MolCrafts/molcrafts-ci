@@ -1,12 +1,13 @@
 import { Spinner } from "@fluentui/react-components";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import { useEffect, useState } from "react";
 import { CommitLink } from "@/components/commit-link";
 import { HistorySelect } from "@/components/history-select";
 import { PayloadView } from "@/components/payload-view";
-import { RecordIssue } from "@/components/record-issue";
 import { RunLink } from "@/components/run-link";
 import { EmptyState } from "@/components/view-state";
 import { useProjectRecords } from "@/lib/project-records";
+import { recordBodyProblem } from "@/lib/record-summary";
 import type { IndexEntry, Snapshot } from "@/lib/snapshot-data";
 import { useUrlState } from "@/lib/use-url-state";
 import { useRecordStyles } from "@/styles/records";
@@ -35,7 +36,7 @@ export function makeRecordTab(opts: RecordDescriptor): RecordTabPlugin {
     }, [active, readSnapshot]);
     const snapshot = loaded?.entry === active ? loaded?.snapshot : undefined;
     if (record?.status === "Index unavailable" && record.problem)
-      return <RecordIssue record={record} detail={record.problem} />;
+      return <ErrorBar {...record.problem} />;
     if (!records) return <Spinner label="Loading record…" />;
     if (!active || !record)
       return <EmptyState title={`No ${opts.label.toLowerCase()} snapshots`} />;
@@ -58,10 +59,7 @@ export function makeRecordTab(opts: RecordDescriptor): RecordTabPlugin {
         {!snapshot ? (
           <Spinner label="Loading snapshot…" />
         ) : "error" in snapshot ? (
-          <RecordIssue
-            record={{ record: record.record, status: "Body unavailable" }}
-            detail={snapshot.error}
-          />
+          <ErrorBar {...recordBodyProblem(record.record, snapshot.error)} />
         ) : (
           <PayloadView payload={snapshot.payload} entry={active} />
         )}

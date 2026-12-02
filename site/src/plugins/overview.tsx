@@ -1,5 +1,5 @@
 import { Spinner } from "@fluentui/react-components";
-import { RecordIssue } from "@/components/record-issue";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import { RecordTable } from "@/components/record-table";
 import { RecordTrends } from "@/components/record-trends";
 import { PublicationSummary } from "@/components/status-badge";
@@ -54,7 +54,7 @@ function OverviewPanel() {
   if (!records) return <Spinner label="Loading records…" />;
   const available = records.filter((r) => !r.problem);
   const failures = records.flatMap((r) =>
-    r.problem ? [<RecordIssue key={r.record} record={r} detail={r.problem} />] : [],
+    r.problem ? [<ErrorBar key={r.record} {...r.problem} />] : [],
   );
   const trends = records.filter((r) => r.problem || r.history.some((p) => p.measure));
   if (!available.some((r) => r.entry) && !failures.length)

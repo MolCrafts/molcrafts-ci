@@ -96,11 +96,11 @@ describe("record summaries", () => {
     expect((await summarise("tests", [], null, read)).status).toBe("No snapshot");
     expect(unreadable("tests", "bad index")).toMatchObject({
       status: "Index unavailable",
-      problem: "bad index",
+      problem: { sentence: "Could not load the tests index.", detail: "bad index" },
     });
     expect(await summarise("tests", [older], null, read)).toMatchObject({
       status: "Body unavailable",
-      problem: "missing body",
+      problem: { sentence: "Could not load the tests record.", detail: "missing body" },
     });
   });
   it("maps the CI vocabulary to family presentations (C7.2)", () => {

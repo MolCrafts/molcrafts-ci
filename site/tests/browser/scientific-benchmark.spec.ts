@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { expect, test } from "@playwright/test";
 import { campaignData } from "../fixtures/campaign-data";
 import { accessibilityViolations } from "./axe";
-import { inspectError } from "./error-bar";
 import { selectTheme } from "./theme";
 
 test("C7.1 Frame 03 C4.3 C5.1 C8.1 C9.1 scientific matrix, hardware notes, environment and same-commit history", async ({
@@ -78,31 +77,21 @@ test("C7.1 C7.4 invalid scientific payload cannot render generic passing counts"
   await page.goto("/#/atomiverse/overview");
   await expect(page.getByText("Invalid benchmark", { exact: true }).first()).toBeVisible();
   await page.getByRole("tab", { name: "Benchmark", exact: true }).click();
-  const bar = page.getByRole("alert");
-  await inspectError(bar, "Could not load the benchmark record.");
-  const explanation = bar.getByText(/supported campaign schema/);
-  const diagnostic = bar.getByRole("code");
-  const statement = bar.getByText("Could not load the benchmark record.", { exact: true });
-  await expect(explanation).toBeVisible();
-  for (const property of ["font-family", "font-size", "line-height"]) {
-    const expected = await statement.evaluate(
-      (el, name) => getComputedStyle(el).getPropertyValue(name),
-      property,
-    );
-    await expect(explanation).toHaveCSS(property, expected);
-  }
-  const proseBox = await explanation.boundingBox();
-  const codeBox = await diagnostic.boundingBox();
-  assert(proseBox && codeBox);
-  expect(proseBox.x).toBeCloseTo(codeBox.x, 0);
-  expect(codeBox.y - proseBox.y - proseBox.height).toBe(4);
-  await expect(diagnostic).toHaveCSS("font-size", "12px");
-  const mono = await bar.evaluate((el) => {
-    const css = document.createElement("span").style;
-    css.fontFamily = getComputedStyle(el).getPropertyValue("--fontFamilyMonospace");
-    return css.fontFamily;
-  });
-  await expect(diagnostic).toHaveCSS("font-family", mono);
+  const bar = page.getByRole("tabpanel", { name: "Benchmark" }).getByRole("alert");
+  await expect(
+    bar.getByText("Could not load the benchmark record.", { exact: true }),
+  ).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  await bar.getByRole("button", { name: "Details" }).click();
+  await expect(
+    bar.getByText(
+      "The published scientific benchmark does not match the supported campaign schema.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    bar.getByText("Expected schema: atomiverse.scientific-benchmark/1", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("table", { name: "Scientific benchmark matrix" })).toHaveCount(0);
   await expect(page.getByText("999", { exact: true })).toHaveCount(0);
 });
