@@ -1,60 +1,108 @@
-import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
-import { scientificBenchmark } from "../fixtures/scientific-benchmark";
+import assert from "node:assert/strict";
+import { expect, test } from "@playwright/test";
+import { campaignData } from "../fixtures/campaign-data";
+import { accessibilityViolations } from "./axe";
+import { inspectError } from "./error-bar";
+import { selectTheme } from "./theme";
 
-async function campaignData(page: Page, invalid = false) {
-  const first = scientificBenchmark(), second = scientificBenchmark();
-  second.campaign_id = "campaign-two";
-  second.results[0]!.numerical = "fail";
-  Object.assign(second.summary, { passed: 3, failed: 1, complete: false });
-  second.matrix.rows[0]!.values["atv.cpu.direct"]![0] = "water-1: fail; energy mismatch; ratio ineligible";
-  if (invalid) Object.assign(second, { schema: "atomiverse.scientific-benchmark/2", passed: 999, failed: 0 });
-  const entries = [first, second].map((b, i) => ({
-    snapshot_id: `benchmark-5-gh200-g1-${b.campaign_id}`, observation_id: b.campaign_id,
-    path: `snapshots/atomiverse/benchmark/1/${b.campaign_id}.json`, record: "benchmark",
-    profile: "gh200", generation: 1, repository: "MolCrafts/Atomiverse", commit: "abc123",
-    producer: "atomiverse-benchmarks", timestamp: `2026-10-26T1${i}:00:00Z`,
-  }));
-  await page.route("**/data/**", route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("index-listing.json")) return route.fulfill({ json: {
-      indexes: ["index/atomiverse/benchmark.jsonl"], published: { atomiverse: entries[1]!.timestamp },
-    } });
-    if (path.endsWith("benchmark.jsonl")) return route.fulfill({ contentType: "text/plain", body: entries.map(e => JSON.stringify(e)).join("\n") });
-    const i = path.includes("campaign-one.json") ? 0 : 1;
-    return route.fulfill({ json: { manifest: { observation_id: entries[i]!.observation_id }, payload: [first, second][i] } });
-  });
-}
-
-test("scientific matrix, hardware notes, environment and same-commit history", async ({ page }) => {
+test("C7.1 Frame 03 C4.3 C5.1 C8.1 C9.1 scientific matrix, hardware notes, environment and same-commit history", async ({
+  page,
+}) => {
   await campaignData(page);
   await page.goto("/#/atomiverse/overview");
-  await expect(page.getByText("1 numerical failed", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Failed", { exact: true }).first()).toBeVisible();
   await page.getByRole("tab", { name: "Benchmark", exact: true }).click();
   const matrix = page.getByRole("table", { name: "Scientific benchmark matrix" });
   await expect(matrix).toBeVisible();
   const headers = await matrix.getByRole("columnheader").allTextContents();
-  expect(headers).toEqual(["Method / model / task", "Systems", "atv.cpu.direct", "pyscf.cpu", "Hardware / environment"]);
-  await expect(matrix.getByText("water-1: fail; energy mismatch; ratio ineligible")).toBeVisible();
-  await expect(page.getByText(/H1: CPU=Synthetic test CPU/)).toBeVisible();
+  expect(headers).toEqual([
+    "Method",
+    "System",
+    "atv.cpu.direct",
+    "pyscf.cpu",
+    "Hardware",
+    "Status",
+    "Time (s)",
+    "vs pyscf.cpu",
+    "Status",
+    "Time (s)",
+  ]);
+  const failed = matrix.getByRole("row").filter({ has: page.getByText("Failed", { exact: true }) });
+  await expect(failed).toContainText("water-1");
+  await expect(failed).toContainText("Energy mismatch");
+  await expect(page.getByText(/Synthetic test CPU ·/)).toBeVisible();
   await page.getByText("Actual environment and protocol", { exact: true }).click();
   await expect(page.getByText(/"SLURM_JOB_ID": "test-only"/)).toBeVisible();
   const history = page.getByRole("combobox", { name: "Published generation" });
   await expect(history.locator("option")).toHaveText([/campaign-two/, /campaign-one/]);
   await history.selectOption("benchmark-5-gh200-g1-campaign-one");
-  await expect(matrix.getByText("water-1: pass; 0.001 s; 1.5× vs pyscf.cpu")).toBeVisible();
-  await expect(page.getByText(/Historical comparison: unbaselined/)).toBeVisible();
+  await expect(
+    matrix
+      .getByRole("row")
+      .filter({ has: page.getByText("water-1", { exact: true }) })
+      .getByRole("cell", { name: "1.5×", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Baseline", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 896, height: 720 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([]);
+  await matrix.focus();
+  const region = page.getByRole("region", { name: "Scrollable benchmark results" });
+  await Promise.all([
+    region.evaluate(
+      (el) =>
+        new Promise<void>((resolve) =>
+          el.addEventListener("scrollend", () => resolve(), { once: true }),
+        ),
+    ),
+    page.keyboard.press("ArrowRight"),
+  ]);
+  await expect.poll(() => region.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  expect(await accessibilityViolations(page)).toEqual([]);
+  await page.setViewportSize({ width: 480, height: 900 });
+  const cells = matrix.getByRole("cell");
+  await expect(cells).toHaveCount(14);
+  for (const cell of await cells.all()) {
+    const box = await cell.boundingBox();
+    assert(box);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(480);
+  }
+  await selectTheme(page, "Dark");
+  expect(await accessibilityViolations(page)).toEqual([]);
 });
 
-test("invalid scientific payload cannot render generic passing counts", async ({ page }) => {
+test("C7.1 C7.4 invalid scientific payload cannot render generic passing counts", async ({
+  page,
+}) => {
   await campaignData(page, true);
   await page.goto("/#/atomiverse/overview");
-  await expect(page.getByText("invalid benchmark payload", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Invalid benchmark", { exact: true }).first()).toBeVisible();
   await page.getByRole("tab", { name: "Benchmark", exact: true }).click();
-  await expect(page.getByText("Invalid scientific benchmark", { exact: true })).toBeVisible();
+  const bar = page.getByRole("alert");
+  await inspectError(bar, "Could not load the benchmark record.");
+  const explanation = bar.getByText(/supported campaign schema/);
+  const diagnostic = bar.getByRole("code");
+  const statement = bar.getByText("Could not load the benchmark record.", { exact: true });
+  await expect(explanation).toBeVisible();
+  for (const property of ["font-family", "font-size", "line-height"]) {
+    const expected = await statement.evaluate(
+      (el, name) => getComputedStyle(el).getPropertyValue(name),
+      property,
+    );
+    await expect(explanation).toHaveCSS(property, expected);
+  }
+  const proseBox = await explanation.boundingBox();
+  const codeBox = await diagnostic.boundingBox();
+  assert(proseBox && codeBox);
+  expect(proseBox.x).toBeCloseTo(codeBox.x, 0);
+  expect(codeBox.y - proseBox.y - proseBox.height).toBe(4);
+  await expect(diagnostic).toHaveCSS("font-size", "12px");
+  const mono = await bar.evaluate((el) => {
+    const css = document.createElement("span").style;
+    css.fontFamily = getComputedStyle(el).getPropertyValue("--fontFamilyMonospace");
+    return css.fontFamily;
+  });
+  await expect(diagnostic).toHaveCSS("font-family", mono);
   await expect(page.getByRole("table", { name: "Scientific benchmark matrix" })).toHaveCount(0);
   await expect(page.getByText("999", { exact: true })).toHaveCount(0);
 });

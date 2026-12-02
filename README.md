@@ -276,21 +276,31 @@ attempts). Credentials: a deploy key (`ssh-key`), a GitHub App (`app-id` +
 
 ## Dashboard site (`site/`)
 
-Built with the vendored `@molcrafts/ui` packages under `site/vendor/ui`
-(see [docs/ui-packages.md](docs/ui-packages.md)).
+The React dashboard uses Fluent UI v9 with a teal light and dark theme. The
+Vega chart integrations and the static conformance checker are vendored as
+final 0.2.0-alpha.0 tarballs. [Dashboard UI packages](docs/ui-packages.md)
 
 ```bash
 npm --prefix site ci
 npm --prefix site run seed:mock   # regenerate mock fixtures through molci
+npm --prefix site run check       # Biome format and lint
+npm --prefix site run check:deps  # unused files, exports and dependencies
 npm --prefix site run dev         # mock data
 npm --prefix site run dev:data    # the real data branch, fetched locally
 npm --prefix site run build       # production: reads the data branch at runtime
+npm --prefix site run preview     # serve the production build
+npm --prefix site run test:browser
 ```
+
+Development, preview and Playwright share the address in `site/server-address.ts`.
+Set `MOLCI_SITE_HOST` to override the host or `MOLCI_SITE_PORT` to override the port.
+
+`dev:data` downloads the public data branch into `site/.cache/published-data` on its first run. Subsequent runs can serve that copy offline. Move the cached directory aside to fetch a fresh copy.
 
 The browser: **Navigator** (projects, newest publish first), **Overview**
 (facts, verdicts, record table, history), **Record tab** (one generation,
-with its commit, run, profile and producer) and **Dock** (publish log and
-problems; a row opens that record at that generation). A link is
+with its commit, run, profile and producer) and **Operations log** (a drawer with publish events
+and problems). Selecting a record in the log opens that generation. A link is
 `#/<project>/<tab>?profile=&snapshot=`. Register another tab with
 `registerPlugin` from `@/plugins/registry`.
 

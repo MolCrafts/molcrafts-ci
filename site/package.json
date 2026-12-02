@@ -9,45 +9,41 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "prepare-data": "node scripts/prepare-data.mjs",
-    "seed:mock": "python3 ../scripts/seed_mock_data.py",
+    "seed:mock": "../scripts/seed_mock_data.py && biome format --write mock/fixtures.json",
     "dev": "rsbuild dev",
-    "dev:data": "npm run fetch-data && npm run prepare-data && PUBLIC_USE_MOCK=0 rsbuild dev",
-    "build": "node scripts/build.mjs",
+    "dev:data": "rsbuild dev --env-mode published",
+    "build": "rsbuild build",
     "preview": "rsbuild preview",
     "typecheck": "tsc --noEmit",
     "test": "rstest run",
-    "fetch-data": "node scripts/fetch-data.mjs",
     "test:browser": "playwright test",
-    "verify:ui": "node scripts/verify-ui-artifacts.mjs"
+    "verify:ui": "node scripts/verify-ui-artifacts.mjs",
+    "conformance": "molcrafts-ui-conformance",
+    "check": "biome ci --error-on-warnings .",
+    "check:deps": "knip"
   },
   "dependencies": {
+    "@fluentui/react-components": "9.75.3",
+    "@fluentui/react-icons": "2.0.347",
+    "@molcrafts/ui-vega": "file:vendor/ui/molcrafts-ui-vega-0.2.0-alpha.0.tgz",
+    "@molcrafts/ui-vega-lite": "file:vendor/ui/molcrafts-ui-vega-lite-0.2.0-alpha.0.tgz",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "@molcrafts/ui": "file:vendor/ui/molcrafts-ui-0.1.0-alpha.0.tgz",
-    "@molcrafts/ui-tokens": "file:vendor/ui/molcrafts-ui-tokens-0.1.0-alpha.0.tgz",
-    "@molcrafts/ui-vega-lite": "file:vendor/ui/molcrafts-ui-vega-lite-0.1.0-alpha.0.tgz",
-    "@fluentui/react-icons": "2.0.344"
+    "react-dom": "^19.2.8"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "@biomejs/biome": "2.4.16",
+    "@molcrafts/ui": "file:vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
+    "@molcrafts/ui-conformance": "file:vendor/ui/molcrafts-ui-conformance-0.2.0-alpha.0.tgz",
+    "@playwright/test": "1.64.0",
     "@rsbuild/core": "^2.1.10",
     "@rsbuild/plugin-react": "^2.1.0",
-    "@rsbuild/plugin-tailwindcss": "^2.0.3",
     "@rstest/core": "^0.12.0",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "knip": "5.88.1",
     "rspack-plugin-mock": "^2.2.0",
-    "tailwindcss": "^4.2.2",
-    "typescript": "^5.7.0",
-    "@playwright/test": "1.64.0",
-    "@axe-core/playwright": "4.13.0"
-  },
-  "optionalDependencies": {
-    "@tailwindcss/oxide-linux-x64-gnu": "^4.3.3"
-  },
-  "overrides": {
-    "@molcrafts/ui-tokens": "$@molcrafts/ui-tokens",
-    "@molcrafts/ui-vega": "file:vendor/ui/molcrafts-ui-vega-0.1.0-alpha.0.tgz"
+    "typescript": "^5.7.0"
   }
 }

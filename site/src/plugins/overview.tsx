@@ -1,113 +1,76 @@
-import type { JSX } from "react";
-
+import { Spinner } from "@fluentui/react-components";
+import { RecordIssue } from "@/components/record-issue";
 import { RecordTable } from "@/components/record-table";
 import { RecordTrends } from "@/components/record-trends";
-import {
-  ContentSection,
-  EmptyState,
-  MetaStrip,
-  StatusInline,
-  WorkSurface,
-  type MetaFact,
-  type StatusSegment,
-} from "@molcrafts/ui";
-import { openRecord } from "@/lib/open-record";
+import { PublicationSummary } from "@/components/status-badge";
+import { EmptyState } from "@/components/view-state";
 import { useProjectRecords } from "@/lib/project-records";
-import { relativeTime } from "@/lib/snapshot-data";
 import type { RecordSummary } from "@/lib/record-summary";
-import type { RecordTabPanelProps, RecordTabPlugin } from "@/plugins/types";
+import { relativeTime } from "@/lib/snapshot-data";
+import type { RecordTabPlugin } from "@/plugins/types";
+import { useRecordStyles } from "@/styles/records";
 
-/**
- * Facts that are true of the *project*, not of one of its records.
- *
- * The strip this replaces read the commit off whichever record sorted first,
- * which is not the project's commit — records are published by separate CI
- * runs and sit at different commits by nature. Commit and run therefore live
- * in the table, per row. What survives here is what genuinely aggregates:
- * how many records, how much history, and when the project last published
- * anything at all.
- */
-function projectFacts(records: RecordSummary[]): MetaFact[] {
-  const snapshots = records.reduce((n, r) => n + r.entries.length, 0);
+function ProjectFacts({ records }: { records: RecordSummary[] }) {
+  const styles = useRecordStyles();
   const latest = records
-    .map((r) => r.entry?.timestamp)
-    .filter((t): t is string => Boolean(t))
-    .reduce<string | undefined>((best, t) => (best == null || t > best ? t : best), undefined);
-  const profiles = [...new Set(records.flatMap((r) => r.profiles))];
-
-  const facts: MetaFact[] = [
-    { label: "Records", value: records.length },
-    { label: "Snapshots", value: snapshots },
-    { label: "Last published", value: relativeTime(latest) },
-  ];
-  if (profiles.length === 1) {
-    facts.push({ label: "Profile", value: profiles[0] });
-  } else if (profiles.length > 1) {
-    facts.push({ label: "Profiles", value: profiles.length });
-  }
-  return facts;
-}
-
-/** Where to look next, as a distribution over record verdicts. */
-function verdictSegments(records: RecordSummary[]): StatusSegment[] {
-  const counts = new Map<RecordSummary["status"], number>();
-  for (const r of records) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
-  return [...counts.entries()].map(([status, count]) => ({
-    status,
-    count,
-    label: status,
-  }));
-}
-
-/**
- * Project overview — the situation above, the history below.
- *
- * Two jobs, in that order. The top answers "what is the state of this project
- * and what do I open next": a strip of facts that aggregate, a distribution
- * that says where to look, and the record inventory carrying each record's
- * current reading. The bottom answers "how did it get here" as one chart per
- * record — passes, percentages and nanoseconds share no axis, so a single plot
- * would invent a relationship the data does not have.
- *
- * The complete generation history of each record is reachable from here rather
- * than from the record tabs, which read one generation at a time.
- */
-export function OverviewPanel({ project, openTab }: RecordTabPanelProps): JSX.Element {
-  const { records, error } = useProjectRecords();
-
-  if (error) {
-    return (
-      <div className="p-4">
-        <EmptyState title="Cannot read this project" description={error} />
-      </div>
-    );
-  }
-
-  const open = (record: RecordSummary) => {
-    const patch = openRecord(project.id, record.record);
-    if (patch && openTab) openTab(patch.tab);
-  };
-
+    .map((r) => r.entry?.timestamp ?? "")
+    .sort()
+    .at(-1);
+  const { profiles } = useProjectRecords();
   return (
-    <WorkSurface>
-      {records !== null && records.length > 0 && (
-        <>
-          <MetaStrip facts={projectFacts(records)} />
-          <StatusInline
-            total={`${records.length} record${records.length === 1 ? "" : "s"}`}
-            segments={verdictSegments(records)}
-          />
-        </>
-      )}
+    <div className={styles.factRow}>
+      <dl className={styles.facts}>
+        <div>
+          <dt>Records</dt>
+          <dd className={styles.value}>{records.length}</dd>
+        </div>
+        <div>
+          <dt>Snapshots</dt>
+          <dd className={styles.value}>{records.reduce((n, r) => n + r.entries.length, 0)}</dd>
+        </div>
+        <div>
+          <dt>Last published</dt>
+          <dd className={styles.value}>{relativeTime(latest)}</dd>
+        </div>
+        {profiles.length > 0 && (
+          <div>
+            <dt>{profiles.length === 1 ? "Profile" : "Profiles"}</dt>
+            <dd className={styles.value}>
+              {profiles.length === 1 ? profiles[0] : profiles.length}
+            </dd>
+          </div>
+        )}
+      </dl>
+      <div className={styles.summary}>
+        <PublicationSummary states={records.map((record) => record.status)} />
+      </div>
+    </div>
+  );
+}
 
-      <RecordTable records={records} onOpen={open} emptyTitle="Nothing published yet" />
-
-      {records !== null && records.length > 0 && (
-        <ContentSection title="History">
-          <RecordTrends records={records} onOpen={open} emptyTitle="Nothing published yet" />
-        </ContentSection>
+function OverviewPanel() {
+  const { records } = useProjectRecords();
+  const styles = useRecordStyles();
+  if (!records) return <Spinner label="Loading records…" />;
+  const available = records.filter((r) => !r.problem);
+  const failures = records.flatMap((r) =>
+    r.problem ? [<RecordIssue key={r.record} record={r} detail={r.problem} />] : [],
+  );
+  const trends = records.filter((r) => r.problem || r.history.some((p) => p.measure));
+  if (!available.some((r) => r.entry) && !failures.length)
+    return <EmptyState title="No published records" />;
+  return (
+    <div className={styles.section}>
+      {!records.some((r) => r.status === "Index unavailable") && <ProjectFacts records={records} />}
+      {failures}
+      <RecordTable records={records} />
+      {trends.length > 0 && (
+        <section className={styles.section}>
+          <h2 className={styles.heading}>History</h2>
+          <RecordTrends records={trends} />
+        </section>
       )}
-    </WorkSurface>
+    </div>
   );
 }
 
@@ -115,6 +78,5 @@ export const overviewPlugin: RecordTabPlugin = {
   id: "overview",
   label: "Overview",
   order: 0,
-  available: () => true,
   Component: OverviewPanel,
 };

@@ -35,6 +35,9 @@ node = "site/.nvmrc"
 run = [
   "npm --prefix site ci",
   "npm --prefix site run verify:ui",
+  "npm --prefix site run conformance",
+  "npm --prefix site run check",
+  "npm --prefix site run check:deps",
   "npm --prefix site run typecheck",
   "npm --prefix site test",
   "npm --prefix site run build",

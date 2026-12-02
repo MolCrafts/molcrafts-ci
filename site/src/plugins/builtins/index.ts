@@ -1,7 +1,7 @@
 import { overviewPlugin } from "../overview";
-import { registerPlugin } from "../registry";
-import { RECORDS } from "../records";
 import { makeRecordTab } from "../record-tab";
+import { RECORDS } from "../records";
+import { registerPlugin } from "../registry";
 
 /**
  * Builtin tabs. Domain packages can `registerPlugin(...)` from their own

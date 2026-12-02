@@ -3,7 +3,7 @@
  *
  * Hash-based, not pathname-based. A static host serves 404 for any path it
  * has no file for, so pathname routing needs a rewrite rule configured on the
- * host; a hash needs nothing and survives whatever `PUBLIC_BASE` is set to.
+ * host; a hash needs nothing and survives deployment below a subpath.
  * Cloudflare could do the rewrite with a `_redirects` file — this stays hash
  * routing because it works without asking the host for anything.
  *
@@ -32,8 +32,8 @@ export const EMPTY_URL_STATE: UrlState = {
 const NAVIGATION: (keyof UrlState)[] = ["project", "tab"];
 
 export function parseHash(hash: string): UrlState {
-  const raw = hash.replace(/^#\/?/, "");
-  if (!raw) return EMPTY_URL_STATE;
+  if (!hash.startsWith("#/")) return EMPTY_URL_STATE;
+  const raw = hash.slice(2);
 
   const [pathPart = "", queryPart = ""] = raw.split("?");
   const [project, tab] = pathPart.split("/").map((s) => decodeURIComponent(s));
@@ -75,10 +75,7 @@ export function mergeUrlState(current: UrlState, patch: Partial<UrlState>): UrlS
   const next = { ...current, ...patch };
   // A different project or tab invalidates what was selected inside the old
   // one; carrying a stale snapshot id forward would point at nothing.
-  if (patch.project !== undefined && patch.project !== current.project) {
-    next.snapshot = patch.snapshot ?? null;
-  }
-  if (patch.tab !== undefined && patch.tab !== current.tab) {
+  if (NAVIGATION.some((key) => patch[key] !== undefined && patch[key] !== current[key])) {
     next.snapshot = patch.snapshot ?? null;
   }
   return next;

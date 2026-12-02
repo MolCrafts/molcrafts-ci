@@ -4,8 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { UrlStateProvider } from "./lib/use-url-state";
 import "./plugins/builtins";
-import "@molcrafts/ui/styles.css";
-import "./styles/tailwind.css";
+import "./styles/document.css";
 
 const root = document.getElementById("root");
 if (!root) {

@@ -1,34 +1,33 @@
-import { NativeSelect } from "@molcrafts/ui";
-import { HistoryRegular as History } from "@fluentui/react-icons";
+import { Field, Select } from "@fluentui/react-components";
 import type { JSX } from "react";
-
-import { relativeTime, shortCommit, type IndexEntry } from "@/lib/snapshot-data";
+import { type IndexEntry, relativeTime, shortCommit } from "@/lib/snapshot-data";
+import { useRecordStyles } from "@/styles/records";
 
 /**
  * How many generations the picker offers.
  *
  * A record tab answers one question — what does *this* snapshot say — so the
- * picker only has to reach the recent past. The complete history belongs to
+ * picker only has to reach the recent past. The recent trend belongs to
  * the overview, where it is read as a series rather than as a list of
  * identifiers.
  */
-export const HISTORY_LIMIT = 10;
+const HISTORY_LIMIT = 10;
 
-export interface HistorySelectProps {
-  /** Newest first; null while the index is being read. */
-  entries: IndexEntry[] | null;
-  selectedId: string | null;
+interface HistorySelectProps {
+  /** Newest first. */
+  entries: IndexEntry[];
+  selectedId: string;
   onSelect: (snapshotId: string) => void;
 }
 
-/** `6e01106 · 2 h ago`, falling back to the id when the entry carries neither. */
-function optionLabel(entry: IndexEntry, index: number): string {
-  const parts = [entry.observation_id, shortCommit(entry.commit), relativeTime(entry.timestamp)].filter(
-    (p) => p && p !== "—",
-  );
-  return parts.length > 0
-    ? parts.join(" · ")
-    : (entry.snapshot_id ?? `generation ${index + 1}`);
+function optionLabel(entry: IndexEntry): string {
+  return [
+    entry.observation_id,
+    shortCommit(entry.commit),
+    entry.timestamp && relativeTime(entry.timestamp),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
@@ -44,36 +43,32 @@ export function HistorySelect({
   selectedId,
   onSelect,
 }: HistorySelectProps): JSX.Element | null {
-  if (entries === null || entries.length === 0) return null;
-
+  const styles = useRecordStyles();
   const shown = entries.slice(0, HISTORY_LIMIT);
-  const hidden = entries.length - shown.length;
-
+  const selected = entries.find((entry) => entry.snapshot_id === selectedId);
+  if (selected && !shown.includes(selected)) shown.push(selected);
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <label
-        className="flex min-w-0 items-center gap-1.5 text-label text-muted-foreground"
-        title="Published generation"
+    <Field
+      className={styles.field}
+      orientation="horizontal"
+      size="small"
+      label="Published generation"
+      hint={
+        entries.length > HISTORY_LIMIT ? `Newest ${HISTORY_LIMIT} of ${entries.length}` : undefined
+      }
+    >
+      <Select
+        size="small"
+        appearance="underline"
+        value={selectedId}
+        onChange={(event) => onSelect(event.target.value)}
       >
-        <History className="size-4 shrink-0" aria-hidden="true" />
-        <span className="sr-only">Published generation</span>
-        <NativeSelect
-          className="font-mono"
-          value={selectedId ?? ""}
-          onChange={(e) => onSelect(e.target.value)}
-        >
-          {shown.map((entry, i) => (
-            <option key={entry.snapshot_id ?? i} value={entry.snapshot_id ?? ""}>
-              {optionLabel(entry, i)}
-            </option>
-          ))}
-        </NativeSelect>
-      </label>
-      {hidden > 0 && (
-        <span className="text-label whitespace-nowrap text-muted-foreground">
-          newest {HISTORY_LIMIT} of {entries.length}
-        </span>
-      )}
-    </div>
+        {shown.map((entry) => (
+          <option key={entry.snapshot_id} value={entry.snapshot_id}>
+            {optionLabel(entry)}
+          </option>
+        ))}
+      </Select>
+    </Field>
   );
 }

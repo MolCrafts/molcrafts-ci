@@ -1,88 +1,81 @@
-import type { JSX } from "react";
-
+import { makeStyles, mergeClasses, tokens, typographyStyles } from "@fluentui/react-components";
+import { ArrowDownRegular, ArrowUpRegular } from "@fluentui/react-icons";
 import { TrendChart } from "@/components/trend-chart";
-import { Button, EmptyState, RowsSkeleton } from "@molcrafts/ui";
 import { formatMeasure } from "@/lib/payload";
-import { deltaOf, type RecordSummary } from "@/lib/record-summary";
-import { cn } from "@/lib/utils";
+import { deltaOf, hasMeasure, type RecordSummary } from "@/lib/record-summary";
+import { RecordLink } from "./record-button";
+import { StatusBadge } from "./status-badge";
 
-export interface RecordTrendsProps {
-  records: RecordSummary[] | null;
-  onOpen: (record: RecordSummary) => void;
-  emptyTitle: string;
-  emptyDescription?: string;
-}
+const useStyles = makeStyles({
+  trends: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 17rem), 1fr))",
+    gap: tokens.spacingHorizontalL,
+  },
+  trend: {
+    minWidth: 0,
+    paddingBlock: tokens.spacingVerticalM,
+    paddingInline: tokens.spacingHorizontalL,
+    borderRadius: tokens.borderRadiusLarge,
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+  },
+  reading: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    gap: tokens.spacingHorizontalS,
+    paddingBottom: tokens.spacingVerticalS,
+    fontVariantNumeric: "tabular-nums",
+  },
+  measurements: {
+    display: "flex",
+    alignItems: "baseline",
+    justifyContent: "flex-end",
+    flexWrap: "wrap",
+    columnGap: tokens.spacingHorizontalS,
+    marginInlineStart: "auto",
+  },
+  value: typographyStyles.subtitle1,
+  delta: { ...typographyStyles.caption1, display: "inline-flex", alignItems: "center" },
+  improvement: { color: tokens.colorStatusSuccessForeground1 },
+  regression: { color: tokens.colorStatusWarningForeground1 },
+});
 
-/**
- * The project, as one panel per record.
- *
- * Small multiples: passes, percentages, nanoseconds and absolute error share
- * no axis, and one plot would invent a relationship the data does not have.
- *
- * Each panel answers only "how did this reading move": the current value, the
- * change against the previous generation, and the shape. Identity, status and
- * freshness live in the table above — repeating them here is what made an
- * earlier overview loud.
- */
-export function RecordTrends({
-  records,
-  onOpen,
-  emptyTitle,
-  emptyDescription,
-}: RecordTrendsProps): JSX.Element {
-  if (records === null) return <RowsSkeleton rows={3} />;
-  if (records.length === 0) {
-    return <EmptyState title={emptyTitle} description={emptyDescription} />;
-  }
-
+export function RecordTrends({ records }: { records: RecordSummary[] }) {
+  const styles = useStyles();
   return (
-    <ul className="grid grid-cols-1 gap-x-10 gap-y-4 xl:grid-cols-2">
+    <ul className={styles.trends}>
       {records.map((record) => {
-        const plotted = record.history.filter((p) => p.measure != null);
-        const current = plotted[plotted.length - 1]?.measure ?? null;
-        const change = deltaOf(record);
-
+        const points = record.history.filter(hasMeasure);
+        const current = record.problem ? null : points.at(-1)?.measure;
+        const change = deltaOf(points);
         return (
-          /* The panel opens the record for pointer users; the record name is
-             the real button so the keyboard reaches it. A chart cannot sit
-             inside a button: it would lose its tooltips and its figure role. */
-          <li
-            key={record.record}
-            className="flex cursor-pointer flex-col gap-2 rounded-panel p-3 transition-colors hover:bg-interactive"
-            onClick={() => onOpen(record)}
-          >
-            <span className="flex items-baseline gap-3">
-              <Button
-                variant="link"
-                size="content"
-                className="text-body-lg text-foreground"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpen(record);
-                }}
-              >
-                {record.record}
-              </Button>
-              <span className="flex-1" />
-              <span className="text-heading font-semibold tabular-nums text-foreground">
-                {current ? formatMeasure(current.value, current.unit) : "—"}
-              </span>
-              {change && (
-                <span
-                  className={cn(
-                    "text-body tabular-nums",
-                    change.better ? "text-status-completed-foreground" : "text-status-warning-foreground",
+          <li key={record.record} className={styles.trend}>
+            <div className={styles.reading}>
+              <RecordLink record={record.record} />
+              {current && (
+                <div className={styles.measurements}>
+                  <span className={styles.value}>{formatMeasure(current.value, current.unit)}</span>
+                  {change && (
+                    <span
+                      role="img"
+                      className={mergeClasses(
+                        styles.delta,
+                        change.better ? styles.improvement : styles.regression,
+                      )}
+                      aria-label={`${change.text} (${change.better ? "improved" : "regressed"})`}
+                    >
+                      {change.text.startsWith("+") ? <ArrowUpRegular /> : <ArrowDownRegular />}
+                      {change.text.slice(1)}
+                    </span>
                   )}
-                >
-                  {change.text}
-                </span>
+                </div>
               )}
-            </span>
-
-            {current ? (
-              <TrendChart points={record.history} />
+            </div>
+            {record.problem ? (
+              <StatusBadge state={record.status} />
             ) : (
-              <span className="py-5 text-label text-muted-foreground">{record.statusLabel}</span>
+              current && <TrendChart points={points} />
             )}
           </li>
         );
