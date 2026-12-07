@@ -1,0 +1,28 @@
+{
+  "manifest": {
+    "observation_id": null,
+    "producer": "cargo-test",
+    "profile": "linux-x86_64",
+    "provenance": {},
+    "record": "tests",
+    "schema_version": "3",
+    "source": {
+      "commit": "047fc14c4522d1da27ee3fa0e6fb0460809f6d1d",
+      "producer_version": null,
+      "ref": "refs/heads/dev",
+      "repository": "MolCrafts/molpy",
+      "run_attempt": 1,
+      "timestamp": "2026-12-07T13:20:02Z",
+      "workflow_run": 47828336175
+    },
+    "tracking": {
+      "enabled": true,
+      "generation": 1
+    }
+  },
+  "payload": {
+    "failed": 0,
+    "passed": 4536,
+    "skipped": 0
+  }
+}

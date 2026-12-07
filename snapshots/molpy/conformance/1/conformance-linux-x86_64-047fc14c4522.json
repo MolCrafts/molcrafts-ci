@@ -1,0 +1,32 @@
+{
+  "manifest": {
+    "observation_id": null,
+    "producer": "molrec",
+    "profile": "linux-x86_64",
+    "provenance": {},
+    "record": "conformance",
+    "schema_version": "3",
+    "source": {
+      "commit": "047fc14c4522d1da27ee3fa0e6fb0460809f6d1d",
+      "producer_version": null,
+      "ref": "refs/heads/dev",
+      "repository": "MolCrafts/molpy",
+      "run_attempt": 1,
+      "timestamp": "2026-12-07T13:23:00Z",
+      "workflow_run": 47828336175
+    },
+    "tracking": {
+      "enabled": true,
+      "generation": 1
+    }
+  },
+  "payload": {
+    "failed": 0,
+    "failures": [],
+    "implementation": "molrs",
+    "modules": "forcefield, observables, record, trajectory",
+    "passed": 238,
+    "skipped": 0,
+    "version": "0.20.1"
+  }
+}
