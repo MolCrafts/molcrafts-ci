@@ -181,9 +181,10 @@ def test_failed_restore_fails_the_cached_gate(repo, config):
     assert (repo / ".git/count").read_text() == "cp"
 
 
-def test_cached_python_reinstalls_its_tested_wheel(repo, monkeypatch):
-    # The rust-python profile's own `python` restore, against a uv that
-    # records what it is asked to do.
+@pytest.fixture
+def uv_calls(repo, monkeypatch):
+    """A uv on PATH that records its arguments, names a fake interpreter for
+    `python -c` and fails pytest unless core.rs holds the tested source."""
     tools = repo / ".git/bin"
     tools.mkdir()
     calls = repo / ".git/uv-calls"
@@ -191,10 +192,18 @@ def test_cached_python_reinstalls_its_tested_wheel(repo, monkeypatch):
     uv.write_text(
         "#!/bin/sh\n"
         f"printf '%s\\n' \"$*\" >> '{calls}'\n"
-        'case "$*" in *"run --no-sync python"*) printf /fake/python ;; esac\n'
+        'case "$*" in\n'
+        '  *"python -c"*) printf /fake/python ;;\n'
+        '  *" pytest -q"*) grep -qx core core.rs ;;\n'
+        "esac\n"
     )
     uv.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    return calls
+
+
+def test_cached_python_reinstalls_its_tested_wheel(repo, uv_calls):
+    # The rust-python profile's own `python` restore.
     config = v.profile(repo)
     gate = next(g for g in config["gates"] if g["id"] == "python")
     gate.update(
@@ -214,8 +223,45 @@ def test_cached_python_reinstalls_its_tested_wheel(repo, monkeypatch):
     assert runner.execute(runner.select()) == 0
     wheel = Path(runner.env["MOLPY_TESTED_WHEEL"])
     assert wheel.read_text() == "core"
-    (install,) = [c for c in calls.read_text().splitlines() if c.startswith("pip install")]
+    (install,) = [c for c in uv_calls.read_text().splitlines() if c.startswith("pip install")]
     assert install.endswith(f"--no-deps --reinstall {wheel.as_posix()}")
+
+
+def test_cached_molpack_python_reinstalls_its_tested_wheels(repo, uv_calls):
+    # The molpack profile's own `python` gate and restore; only the two wheel
+    # builds are replaced.
+    (repo / ".gitignore").write_text(".venv/\n")
+    pins = repo / ".github/partners.env"
+    pins.write_text(pins.read_text().replace("rust-python", "molpack"))
+    config = v.profile(repo)
+    gates = {g["id"]: g for g in config["gates"]}
+    gates["molpy-wheel"].update(
+        run='cp core.rs "$MOLPY_WHEEL_DIR/molcrafts_molpy-0-py3-none-any.whl"; '
+        "mkdir -p python/.venv; printf environment > python/.venv/pyvenv.cfg",
+        inputs=["core.rs"],
+        depends_on=[],
+        repositories=[],
+    )
+    gates["molpack-wheel"].update(
+        run='cp core.rs "$MOLPACK_WHEEL_DIR/molpack-0-py3-none-any.whl"',
+        inputs=["core.rs"],
+        repositories=[],
+    )
+    config["gates"] = [gates[name] for name in ("molpy-wheel", "molpack-wheel", "python")]
+    for gate in config["gates"]:
+        gate["tools"] = []
+    assert verify(repo, config) == 0
+    (repo / "core.rs").write_text("broken")
+    assert verify(repo, config) != 0
+    (repo / "core.rs").write_text("core")
+    uv_calls.unlink()
+    runner = v.Runner(repo, config)
+    assert runner.execute(runner.select()) == 0
+    wheels = [Path(runner.env[n]) for n in ("MOLPY_TESTED_WHEEL", "MOLPACK_TESTED_WHEEL")]
+    assert [w.read_text() for w in wheels] == ["core", "core"]
+    (install,) = [c for c in uv_calls.read_text().splitlines() if c.startswith("pip install")]
+    assert install.endswith("--force-reinstall " + " ".join(w.as_posix() for w in wheels))
+    assert not [c for c in uv_calls.read_text().splitlines() if c.endswith(" pytest -q")]
 
 
 def test_molpack_exports_its_wheel_without_the_venv_marker(repo, config):
