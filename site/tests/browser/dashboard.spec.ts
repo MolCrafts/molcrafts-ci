@@ -233,7 +233,11 @@ test("C8.2 keyboard users can reach a record and change its generation with visi
   await page.keyboard.press("Tab");
   await expect(picker).toBeFocused();
   const initial = await picker.inputValue();
-  await page.keyboard.press("ArrowDown");
+  // Type-ahead: a closed native select takes the next option whose label
+  // starts with the typed character on every platform; macOS Chromium
+  // answers an arrow key by opening the popup instead.
+  const next = (await picker.locator("option").nth(1).textContent()) ?? "";
+  await page.keyboard.type(next.charAt(0));
   await expect(picker).not.toHaveValue(initial);
   await expect(page).toHaveURL(/snapshot=tests-/);
 });
