@@ -148,7 +148,9 @@ molci run python       # one gate and the gates it depends on
     configuration and the contents of the partner checkouts; receipts are not
     used on GitHub Actions
   - Artifacts: A wheel built by one gate is handed to the gates that test,
-    type-check and document it
+    type-check and document it; a reused gate whose success leaves workspace
+    state behind (`restore` in the profile: the wheel installed in the
+    project environment) rebuilds that state from its verified artifacts
   - Source integrity: A run is rejected when the source changes while it
     executes, and the pre-push hook requires a clean tree whose `HEAD` is the
     commit being pushed

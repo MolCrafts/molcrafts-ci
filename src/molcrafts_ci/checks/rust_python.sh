@@ -160,6 +160,16 @@ gate_python() {
         ${report[@]+"${report[@]}"}
 }
 
+# Not a gate: the profile's `restore` of `python`. A cached `python` success
+# credits the wheel it tested, so molci reinstalls that wheel (the verified
+# artifact, MOLPY_TESTED_WHEEL) into molpy/.venv: a run on other sources in
+# between leaves its own build there, which developers and pytest would
+# otherwise import as if it were the tested one.
+gate_restore_python() {
+    [ -n "$MOLPY_TESTED_WHEEL" ] || { echo 'Run through molci: restore-python requires the tested wheel' >&2; return 2; }
+    molpy_env
+}
+
 # The stubs are the Python type contract of the native module:
 # python/molpy/_core.pyi and the side stubs of the modules that copy its
 # names at import time (python/molpy/core/{keys,schema,constants}.pyi) are

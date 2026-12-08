@@ -250,6 +250,7 @@ gates:
 - id: python
   stage: pre-push
   run: molci:rust-python:python
+  restore: molci:rust-python:restore-python
   inputs:
   - molpy/**
   depends_on:
