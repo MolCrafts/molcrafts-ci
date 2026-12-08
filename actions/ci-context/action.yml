@@ -3,7 +3,7 @@ description: >
   Every CI decision that depends on where a run happens -- fork or upstream,
   feature or integration ref, which test tier, whether a pull request is a
   duplicate of its push -- made once, here. Shared by every MolCrafts
-  repository as MolCrafts/molcrafts-ci/actions/ci-context@master, from one
+  repository as MolCrafts/molcrafts-ci/actions/ci-context@<commit SHA>, from one
   first job per workflow (`<file> / context`) whose outputs every other job
   reads through `needs.context.outputs.*`.
 

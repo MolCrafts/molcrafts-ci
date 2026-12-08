@@ -38,7 +38,7 @@ scheme (Revisions 2-4), the ones a reviewer cannot be trusted to see:
   result       test.yml ends in `result`, named `test / result`: it needs
                every other job, runs `if: always()` and fails unless each
                succeeded or was skipped. It is the one check branch rules
-               require (`molci rulesets`)
+               require
   release      every upload goes to a target .github/release.toml declares
                (molcrafts_ci/release.py: pypi, npm, crates-io,
                vscode-marketplace, github-release, github-pages,
@@ -787,7 +787,7 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
 
 
 def check_actions(root: Path) -> list[Violation]:
-    """The repository's own composite actions must follow @master too."""
+    """The repository's own composite actions must pin an immutable SHA too."""
     out = []
     for path in sorted((root / ".github/actions").glob("**/action.y*ml")):
         rel = path.relative_to(root).as_posix()

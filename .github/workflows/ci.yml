@@ -6,7 +6,7 @@ name: ci
 #
 #   jobs:
 #     ci:
-#       uses: MolCrafts/molcrafts-ci/.github/workflows/ci.yml@master
+#       uses: MolCrafts/molcrafts-ci/.github/workflows/ci.yml@<commit SHA>
 #       secrets: inherit
 #
 # molcrafts-ci runs the same file on its own pushes. `$/actions/...` is the

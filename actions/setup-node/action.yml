@@ -3,7 +3,7 @@ description: >
   Node (.nvmrc when the repository has one, else node-version) with the npm
   workspace installed: `npm ci` against a lockfile, `npm install` without one.
   Shared by every MolCrafts repository as
-  MolCrafts/molcrafts-ci/actions/setup-node@master.
+  MolCrafts/molcrafts-ci/actions/setup-node@<commit SHA>.
 inputs:
   node-version:
     description: Node version when the repository has no .nvmrc

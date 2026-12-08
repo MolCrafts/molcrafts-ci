@@ -2,12 +2,13 @@ name: setup-partners
 description: >
   Check out the partner repositories this one is built against. Shared by
   every MolCrafts repository as
-  MolCrafts/molcrafts-ci/actions/setup-partners@master.
+  MolCrafts/molcrafts-ci/actions/setup-partners@<commit SHA>.
 
   Without `repository`: every partner .github/partners.env names, into
-  ../<name> (the layout path dependencies expect), at the commit the
-  repository's scripts/partners.py resolves -- the same resolver its git hooks
-  use -- and its absolute path exported as <NAME>_DIR.
+  ../<name> (the layout path dependencies expect), at the commit
+  molcrafts-ci's src/molcrafts_ci/partners.py resolves -- the same resolver
+  the `partners` gate of its git hooks uses -- and its absolute path exported
+  as <NAME>_DIR.
 
   With `repository`: fetch exactly `ref` into `path`. No caller branch or
   sibling checkout changes the selected dependency.

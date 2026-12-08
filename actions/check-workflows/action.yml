@@ -5,12 +5,12 @@ description: >
   every job reaching it through `needs`, the `skip-pr` gate on every job a
   pull request can run (transitive skipping included), the `publish` gate on
   every upload, the canonical workflow-level `concurrency` block, shared
-  actions at @master, no stray workflow_call comment, and `<file> / <what>`
+  actions at an immutable commit SHA, no stray workflow_call comment, and `<file> / <what>`
   job names, the four workflow files, test.yml's `test / result` and the
   targets .github/release.toml declares. Fails with one `file:line: job: [rule] message` per violation.
 
   Run it from every repository's test.yml, after actions/checkout:
-  `uses: MolCrafts/molcrafts-ci/actions/check-workflows@master`. The script
+  `uses: MolCrafts/molcrafts-ci/actions/check-workflows@<commit SHA>`. The script
   is a PEP 723 script (Python and PyYAML come through uv, nothing global).
 inputs:
   path:

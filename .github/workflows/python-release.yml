@@ -4,7 +4,7 @@ name: python-release
 #
 #   jobs:
 #     build:
-#       uses: MolCrafts/molcrafts-ci/.github/workflows/python-release.yml@master
+#       uses: MolCrafts/molcrafts-ci/.github/workflows/python-release.yml@<commit SHA>
 #       permissions:
 #         contents: read
 #         actions: read

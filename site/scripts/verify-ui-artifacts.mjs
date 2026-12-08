@@ -50,7 +50,8 @@ for (const item of metadata.packages) {
   assert.deepEqual(installed.dependencies, packed.dependencies);
   assert.equal(packed.name, item.name);
   assert.equal(packed.version, item.version);
-  assert.equal(packed.license, "MIT");
+  assert.ok(installed.license, `Missing license in lockfile: ${item.name}`);
+  assert.equal(packed.license, installed.license);
   assert.ok(entries.includes("package/LICENSE"));
   if (item.name !== "@molcrafts/ui-conformance") {
     for (const notice of ["NOTICE.md", "THIRD_PARTY_NOTICES.md"])

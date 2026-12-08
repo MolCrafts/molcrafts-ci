@@ -1,334 +1,251 @@
 # molcrafts-ci
 
-Shared CI for MolCrafts repositories, and the dashboard of their test and
-coverage history.
+[![CI](https://img.shields.io/github/actions/workflow/status/MolCrafts/molcrafts-ci/ci.yml?label=CI)](https://github.com/MolCrafts/molcrafts-ci/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/molcrafts-ci?label=PyPI)](https://pypi.org/project/molcrafts-ci/)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-**GitHub:** [`MolCrafts/molcrafts-ci`](https://github.com/MolCrafts/molcrafts-ci) ·
-**Domain peers:** [`molcrafts-bench`](https://github.com/MolCrafts/molcrafts-bench),
-[`molcrafts-molrec`](https://github.com/MolCrafts/molcrafts-molrec)
+molcrafts-ci is the continuous-integration system shared by the MolCrafts
+repositories. It consists of `molci`, a command-line program that runs the
+checks of a repository in its git hooks and on GitHub Actions; the reusable
+workflows and composite actions that the repositories call; a snapshot format
+in which test, coverage and benchmark results are recorded; and a dashboard
+that displays the history of those snapshots. `molci` is written in Python and
+distributed as the package `molcrafts-ci` (imported as `molci`); the dashboard
+is a React application written in TypeScript.
 
-| Piece | Role |
-| --- | --- |
-| `.github/workflows/ci.yml` | The one CI workflow every repository calls |
-| `.github/workflows/python-release.yml`, `python-nightly.yml` | Build a Python release or nightly package |
-| `molci` (Python package `molcrafts-ci`, `import molci`) | Runs the checks of `.github/ci.toml`; builds, validates and ingests snapshots |
-| `actions/submit` | Publishes snapshots to the `data` branch |
-| `site/` | The dashboard over the `data` branch (Cloudflare Pages) |
+A project that keeps its own CI scripts ends up with hooks that run one set of
+commands and workflows that run another, with a copy of the same workflow
+logic in every repository, and with builds that are tested against whichever
+branch a neighbouring checkout happens to be on. molcrafts-ci is built so that
+each check has one definition, held here. A repository supplies its source
+tree and one file of pins, `.github/partners.env`; its hooks, its workflows
+and the shared actions all resolve to the molcrafts-ci commit named there, and
+the repositories it is built against are fetched at the commits named there.
+The gate that passes before a push is then the gate that GitHub runs.
 
-## A repository's CI
+molcrafts-ci is in alpha. Gate registries and commands change between
+revisions, which is why a repository pins a full commit and not a branch. Two
+configuration forms are in use: a named profile, selected by `CI_PROFILE`, and
+the older `.github/ci.toml`.
 
-A repository describes what it checks in **one file, `.github/ci.toml`**.
-The same commands run in its git hooks and in CI; there is no `scripts/`
-folder, no commit SHA and nothing to keep in step by hand.
+## Installing molcrafts-ci
 
-```toml
-# .github/ci.toml  (molpy)
-
-[env]
-PYTHONWARNDEFAULTENCODING = "1"
-
-[tools]
-python = "3.12"
-rust = true            # molrs is built from source
-
-# Optional. Without it, dependencies resolve normally (PyPI, crates.io).
-[partners]
-molrs = "MolCrafts/molrs@dev"
-
-[check.lint]
-stage = "pre-commit"
-run = ["uvx ruff check src tests", "uvx ty check src/molpy"]
-
-[check.test]
-run = "uv run --locked --extra dev pytest tests -n auto"
-os = ["linux", "macos", "windows"]
-
-[check.docs]
-run = "uv run --locked --extra doc zensical build --strict"
-```
-
-Its workflow is one call:
-
-```yaml
-# .github/workflows/ci.yml
-name: ci
-
-on:
-  push:
-    branches: ["**"]
-  pull_request:
-    branches: [dev, master]
-  workflow_dispatch:
-
-jobs:
-  ci:
-    uses: MolCrafts/molcrafts-ci/.github/workflows/ci.yml@master
-    secrets: inherit
-```
-
-A push shows up on the Actions page, and in a failure email, as one run
-named `ci` with one line per check:
-
-```text
-ci · fix the parser (dev)
-  ci / plan            ✓
-  ci / lint            ✓
-  ci / test (linux)    ✓
-  ci / test (macos)    ✗
-  ci / test (windows)  ✓
-  ci / docs            ✓
-  ci / result          ✗   ← the one check branch rules require
-```
-
-The git hooks run the same checks:
-
-```yaml
-# .pre-commit-config.yaml
-default_install_hook_types: [pre-commit, pre-push]
-repos:
-  - repo: local
-    hooks:
-      - id: molci-pre-commit
-        name: molci check --stage pre-commit
-        entry: uvx --from git+https://github.com/MolCrafts/molcrafts-ci@master molci check --stage pre-commit
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-commit]
-      - id: molci-pre-push
-        name: molci check --stage pre-push
-        entry: uvx --from git+https://github.com/MolCrafts/molcrafts-ci@master molci check --stage pre-push
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-```
-
-### `.github/ci.toml`
-
-| Table / key | Meaning | Default |
-| --- | --- | --- |
-| `[env]` | Environment for every check | none |
-| `[tools] python` | Python for every check; a list adds versions | none |
-| `[tools] node` | Node version, or the path of an `.nvmrc` | none |
-| `[tools] rust` | Install the `rust-toolchain.toml` of this repository and its partners, and cache cargo | `false` |
-| `[partners] <name>` | `"owner/repo@branch"`: checked out as `../<name>` | none |
-| `[check.<name>] run` | A command, or a list run in order, from the repository root, like a GitHub `shell: bash` step (`-eo pipefail`) | required |
-| `stage` | `pre-commit`, `pre-push` or `release` | `pre-push` |
-| `os` | Any of `linux`, `macos`, `windows` | `["linux"]` |
-| `python`, `node`, `rust` | Override `[tools]` for this check | `[tools]` |
-| `junit` or `cargo-test`, `coverage` | Files the check writes (JUnit XML or a `cargo test` log; coverage.py JSON or LCOV): summarised in the run | none |
-| `dashboard` | Publish this check's counts as this dashboard record (and its coverage as `coverage`) | none |
-| `[dashboard] project` | The dashboard project the `dashboard` checks publish to | none |
-| `[dashboard] branch` | Pushes to this branch become dashboard history | `master` |
-| `[nightly]` | `package`, `version-file`, `rename`: see python-nightly | none |
-
-A misspelt key is an error that names the file and the key.
-
-### What a run does
-
-The full rules live in `src/molcrafts_ci/plan.py`:
-
-- A push to a **feature branch** of MolCrafts runs the first leg of each
-  check (linux, the first Python). Pushes to `dev` and `master`, pull
-  requests, forks and manual runs run every leg.
-- Each OS runs the first Python of a check; further Pythons run on the first OS only.
-- A **pull request inside a fork** runs nothing: the push to the fork
-  already ran everything.
-- A newer push to the same feature branch cancels the older run.
-- Checks with `stage = "release"` run only in `python-release.yml`.
-
-### Partners
-
-A partner is a MolCrafts repository built from source next to this one,
-for changes that span both. CI clones it at the named branch into
-`../<name>`. Locally, `molci check` uses the sibling checkout you have and
-prints its branch and commit, so a difference from CI is visible:
-
-```text
-molrs: ../molrs is dev @ 1a2b3c4 (CI uses dev)
-```
-
-`molci partners` clones a missing sibling. Remove the `[partners]` entry (and
-the matching path source) to build against the published package instead.
-
-### Release
-
-```yaml
-# .github/workflows/release.yml
-name: release
-
-on:
-  push:
-    tags: ["v*"]
-  workflow_dispatch:   # a dry run: build and check, publish nothing
-
-jobs:
-  build:
-    uses: MolCrafts/molcrafts-ci/.github/workflows/python-release.yml@master
-    permissions:
-      contents: read
-      actions: read
-
-  pypi:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'MolCrafts'
-    runs-on: ubuntu-latest
-    environment: pypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
-```
-
-`python-release.yml` checks the tag is on master, waits for `ci` to have
-passed on the tagged commit, runs the `release` checks (against published
-dependencies, no partners), builds, and checks the package version is the
-tag's. The PyPI upload stays in the caller because PyPI trusts the caller's
-workflow file.
-
-`python-nightly.yml` builds `dev` as the `[nightly]` package
-(`<version>.dev<YYYYmmddHHMM>`, partner dependencies renamed to their
-nightly packages) for a nightly workflow to upload the same way.
-
-### Dashboard
-
-A push to the `[dashboard]` branch on MolCrafts turns what each check with a
-`dashboard` record measured (its first leg) into snapshots and publishes them
-with `actions/submit`: `dashboard = "tests"` on the test check is the usual
-one, `dashboard = "conformance"` another. The repository needs the
-`MOLCRAFTS_CI_SSH_KEY` secret: the private half of the deploy key that can
-write to `MolCrafts/molcrafts-ci`.
-
-## `molci`
+`molci` needs Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git.
+In a repository that pins molcrafts-ci, it is installed at the pinned commit
+and the hooks are installed by `molci` itself:
 
 ```bash
-molci check                     # every check but release ones
-molci check lint test           # these checks
-molci check --stage pre-commit  # one stage
-molci partners                  # clone missing partners into ../
+uv tool install "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@$(sed -n 's/^CI_REF=//p' .github/partners.env)"
+molci doctor --install-hooks
 ```
 
-Snapshots, for producers that build their own records:
-
-```bash
-molci snapshot --out out/ --junit junit.xml --coverage coverage.json --track
-molci validate-snapshot out/*.json
-molci ingest out/*.json --project molpy --data-root data
-molci report --title "test" --junit junit.xml --coverage coverage.json
-```
-
-A **snapshot** is a `Manifest` (record, source commit and run, producer,
-profile, tracking) plus a payload. This repository owns the `tests` and
-`coverage` payloads; a benchmark or domain record is built by its own
-producer and only submitted here. `tracking.enabled` decides whether a
-snapshot becomes history; `tracking.generation` starts a new history when a
-record's shape changes incompatibly (generation 2 of a commit is its own
-snapshot, `<record>-<profile>-g2-<commit>`). A stored snapshot is never
-rewritten. A `benchmark` additionally requires an `observation_id`: a new
-campaign gets a new ID even when its source commit is unchanged. The ID uses
-ASCII letters, digits, `_`, `-` and `.`, starting with a letter, digit, `_` or
-`-`. Benchmark identity is record + profile + generation + observation ID;
-commit remains provenance. A benchmark retry with `--if-exists skip` must carry
-identical complete snapshot content; conflicting content is rejected. The
-profile is length-prefixed in the filename so hyphens cannot alias fields.
-Other records retain their existing commit-based identity and skip behavior.
-
-```python
-from pathlib import Path
-import molci as mci
-
-snap = mci.Snapshot(
-    manifest=mci.Manifest(
-        record="benchmark",
-        observation_id="campaign-20261026-01",
-        source=mci.Source(repository="MolCrafts/molpy", commit="abc1234"),
-        producer="pytest-benchmark",
-        tracking=mci.Tracking(enabled=True, generation=1),
-    ),
-    payload={"metrics": {"mean_ns": 12.5}},
-)
-mci.ingest_snapshot(Path("data"), "molpy", snap)  # also refreshes index-listing.json
-```
-
-### Submitting from another producer
+In a workflow, the `setup-molci` action puts the same commit's `molci` on
+`PATH`:
 
 ```yaml
-- uses: MolCrafts/molcrafts-ci/actions/submit@master
-  with:
-    snapshot-path: out/*.json
-    project: molpy
-    ssh-key: ${{ secrets.MOLCRAFTS_CI_SSH_KEY }}
+- uses: MolCrafts/molcrafts-ci/actions/setup-molci@<commit>
 ```
 
-`manifest.tracking.enabled` in each snapshot decides whether it is
-published (`true`) or only validated and uploaded as an artifact (`false`).
-Snapshots go to the orphan **`data` branch** (`index/`, `snapshots/`,
-`index-listing.json`), which the dashboard reads at runtime from
-`raw.githubusercontent.com`. The ingest is idempotent: a re-run pushes
-nothing, and a push race re-runs the ingest on the moved branch (up to five
-attempts). Credentials: a deploy key (`ssh-key`), a GitHub App (`app-id` +
-`private-key`), or a fine-grained PAT (`token`).
+Tagged releases are published to PyPI as `molcrafts-ci`
+(`pip install molcrafts-ci`). The newest release there is 0.2.0, which
+precedes the profile commands; the source tree is at 0.3.0.
 
-## Dashboard site (`site/`)
+## Building from source
 
-The React dashboard uses Fluent UI v9 with a teal light and dark theme. The
-Vega chart integrations and the static conformance checker are vendored as
-final 0.2.0-alpha.0 tarballs. [Dashboard UI packages](docs/ui-packages.md)
+```bash
+git clone https://github.com/MolCrafts/molcrafts-ci.git
+cd molcrafts-ci
+uv sync --locked --extra dev
+uv run --locked --extra dev pytest -q
+uv run --locked --extra dev molci check --stage pre-commit
+```
+
+The repository checks itself with its own [`.github/ci.toml`](.github/ci.toml):
+`molci check` without arguments also builds and tests the dashboard and runs
+its browser tests. The dashboard needs Node.js 22 and is built separately:
 
 ```bash
 npm --prefix site ci
-npm --prefix site run seed:mock   # regenerate mock fixtures through molci
-npm --prefix site run check       # Biome format and lint
-npm --prefix site run check:deps  # unused files, exports and dependencies
-npm --prefix site run dev         # mock data
-npm --prefix site run dev:data    # the real data branch, fetched locally
-npm --prefix site run build       # production: reads the data branch at runtime
-npm --prefix site run preview     # serve the production build
-npm --prefix site run test:browser
+npm --prefix site test
+npm --prefix site run dev
+npm --prefix site run build
 ```
 
-Development, preview and Playwright share the address in `site/server-address.ts`.
-Set `MOLCI_SITE_HOST` to override the host or `MOLCI_SITE_PORT` to override the port.
+`dev` serves the dashboard over generated mock data at
+`http://127.0.0.1:4174`, `dev:data` serves a local copy of the published
+`data` branch, and the production build reads that branch at run time.
+`MOLCI_SITE_HOST` and `MOLCI_SITE_PORT` override the address.
 
-`dev:data` downloads the public data branch into `site/.cache/published-data` on its first run. Subsequent runs can serve that copy offline. Move the cached directory aside to fetch a fresh copy.
+## Example
 
-The browser: **Navigator** (projects, newest publish first), **Overview**
-(facts, verdicts, record table, history), **Record tab** (one generation,
-with its commit, run, profile and producer) and **Operations log** (a drawer with publish events
-and problems). Selecting a record in the log opens that generation. A link is
-`#/<project>/<tab>?profile=&snapshot=`. Register another tab with
-`registerPlugin` from `@/plugins/registry`.
+A repository that uses a profile carries two files. `.github/partners.env`
+names its profile, the molcrafts-ci commit and the commits of the repositories
+it is built against; this is the file of molpy:
 
-The `atomiverse.scientific-benchmark/1` payload has a dedicated wide method /
-system / participant matrix, a final hardware-notes column, and expandable
-actual environment, source, protocol and roadmap evidence. Its overview reads
-the declared numerical/coverage/performance summary; `unbaselined` remains
-explicit. Malformed, inconsistent or unsupported scientific payloads display
-an error instead of generic passing counts. Scientific tolerance calculations
-and payload production remain the producer's responsibility.
+```ini
+SELF=molrs
+CI_PROFILE=rust-python
+MOLREC_REPOSITORY=MolCrafts/molrec
+MOLREC_REF=5707ec1d49d2049796ef46fb61c0775b986e753a
+CI_REF=f545bed45f7b6314d81b926fdb7e819f040eeafd
+```
 
-## Working on molcrafts-ci
+`.pre-commit-config.yaml` takes both hooks from the same commit:
+
+```yaml
+default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: https://github.com/MolCrafts/molcrafts-ci
+    rev: f545bed45f7b6314d81b926fdb7e819f040eeafd
+    hooks:
+      - id: molci-commit
+      - id: molci-push
+```
+
+The gates are then run by name. Each command prints `RUN`, `PASS`, `CACHED` or
+`FAIL` for every gate it selects, with the path of its log:
 
 ```bash
-uv sync --locked --extra dev
-uvx pre-commit install
-uv run --locked --extra dev molci check     # what CI runs
+molci check            # the pre-commit gates
+molci verify           # every gate required before a push
+molci verify --full    # the same, ignoring cached results
+molci explain python   # what `python` selects and what is already cached
+molci run python       # one gate and the gates it depends on
 ```
 
-molcrafts-ci checks itself with its own `.github/ci.toml` and `ci.yml`.
-Inside the shared workflows, `$/actions/...` is the Action from the same
-commit as the workflow, so a change is tested by the pull request that makes
-it (runner 2.336.0 or newer).
-The history is git.
+## Capabilities
 
-## Shared validation
+- `molci` in a repository with a profile
+  - `doctor`: Checks the hooks, the pins and the tools of every gate and
+    reports the cache location; `--install-hooks` installs the pre-commit and
+    pre-push hooks
+  - `check`: Runs the gates of the pre-commit stage
+  - `verify`: Runs every pre-commit and pre-push gate that applies to the
+    platform; `--full` ignores cached results
+  - `run GATE`, `explain GATE`: Run, or report the selection for, one gate and
+    its dependencies
+  - `platform LANE`: Runs the gates of one platform lane, as the workflows do
+  - `hook --stage`: The entry point of the two git hooks
+  - `partners check`, `fetch`, `fetch-all`, `fetch-one`, `run --`: Verify,
+    check out and build inside the pinned partner layout
+  - `partners pin-ci SHA`: Moves `CI_REF` and every shared action and workflow
+    reference to one commit
+- `molci` in a repository with `.github/ci.toml`
+  - `check`: Runs the named checks, or every check of a stage
+  - `plan`: Emits the job matrix of a CI run
+  - `partners`: Clones the repositories of the `[partners]` table
+  - `rust`: Installs the pinned Rust toolchains and lists the cargo workspaces
+  - `release-ready`: Requires a `v*` tag to equal the built version, to be on
+    `master` and to have passed `ci`
+  - `nightly`: Renames and versions the `[nightly]` package
+- Gate execution
+  - Gate graph: Stages `pre-commit`, `pre-push` and `measurement`,
+    dependencies between gates, operating-system and architecture
+    restrictions, and platform lanes
+  - Result reuse: A gate is skipped only when a successful receipt matches its
+    definition, the pins, the contents of its input files, its dependency
+    gates, the platform, the tool versions, the environment, the cargo and uv
+    configuration and the contents of the partner checkouts; receipts are not
+    used on GitHub Actions
+  - Artifacts: A wheel built by one gate is handed to the gates that test,
+    type-check and document it
+  - Source integrity: A run is rejected when the source changes while it
+    executes, and the pre-push hook requires a clean tree whose `HEAD` is the
+    commit being pushed
+  - Failure classes: source or test failure, cancelled, missing local tool,
+    network or runner failure, dependency resolution failure
+  - Delegated execution: `MOLCRAFTS_HOOK_RUNNER` names a command, such as a
+    batch submitter, that runs the verification on another node
+- Profiles
+  - `rust-python`, for molpy: `workflows`, `fmt`, `ruff`, `os-cfg`,
+    `partners`, `clippy`, `doc`, `test`, `ffi`, `cxx`, `capi`, `python`,
+    `types`, `wasm`, `mrec`, `docs`, `package-crate`, `package-python`,
+    `package-wasm`, and the measurement gates `measure-rust` and
+    `measure-conformance`
+  - `cpp-python`, for Atomiverse: `style`, `workflows`, `pins`, `partners`,
+    `molpy-wheel`, `package`, `native-build`, `native`, `python`, `framework`,
+    `docs`, and the measurement gates `hf-build`, `benchmark-hf`,
+    `cuda-build`, `benchmark-report` and `cuda`
+  - `molpack`: `workflows`, `fmt`, `ruff`, `hygiene`, `partners`, `locks`,
+    `clippy`, `rust`, `molpy-wheel`, `molpack-wheel`, `python`, `types`,
+    `docs`
+  - `node-python`, for MolVis: `workflows`, `biome`, `guards`, `build`,
+    `typecheck`, `js`, `vsc-ext`, `python`, `docs`
+  - `node`, for molcrafts-ui: `workflows`, `build`, `typecheck`, `packages`
+  - `python`: `workflows`, `lint`, `verify`
+- Reusable workflows
+  - `context.yml`: The first job of a workflow; decides what the run
+    validates and publishes and emits the platform matrix of a profile
+  - `ci.yml`: Runs the checks of `.github/ci.toml`, one job per check and
+    platform, and one `result` job for branch rules
+  - `python-release.yml`: Runs the release-stage checks, builds the sdist and
+    wheel and verifies the tag
+  - `python-nightly.yml`: Builds the nightly package from `dev`
+- Actions
+  - Decisions: `ci-context`, `validation-plan`, `validation-result`,
+    `release-verify`
+  - Policy: `check-workflows`, which checks a repository's workflows against
+    the CI scheme: the `context` job, the `skip-pr` and `publish` conditions,
+    the concurrency block, pinned action references, job names and the
+    declared release targets
+  - Setup: `setup-molci`, `setup-python`, `setup-node`, `setup-rust`,
+    `setup-wasm`, `setup-cpp-python`, `setup-partners`
+  - Results: `report`, which writes test counts and coverage to the job
+    summary, and `submit`, which validates snapshots and publishes them
+- Snapshots
+  - Commands: `snapshot`, `validate-snapshot`, `ingest`, `report`
+  - Inputs: JUnit XML or a `cargo test` log for the `tests` record;
+    coverage.py JSON or an LCOV tracefile for the `coverage` record
+  - Manifest: record, source commit and workflow run, producer, profile,
+    tracking generation, and an observation identifier for benchmarks
+  - Storage: An immutable JSON file per snapshot and an index, on the `data`
+    branch of this repository
+  - Python interface: `Manifest`, `Source`, `Tracking`, `Snapshot`,
+    `SnapshotIndex`, `read_snapshot`, `write_snapshot`, `ingest_snapshot`
+- Dashboard
+  - Record tabs: tests, coverage, benchmark, regression, MolRec, conformance
+  - Views: project list, project overview with trends, one snapshot with its
+    commit, run, profile and producer, and an operations log
+  - A dedicated view for the `atomiverse.scientific-benchmark/1` payload
+  - Links of the form `#/<project>/<tab>?profile=&snapshot=`
+  - Light and dark themes
 
-The `rust-python` profile owns the gate graph and native/platform selection.
-MolCrafts CI also owns the canonical command implementations; consumers use
-`molci` and one pinned remote repository in `.pre-commit-config.yaml`.
-See [local-first validation](docs/local-first.md).
+## Documentation
+
+- [`docs/local-first.md`](docs/local-first.md): The design of profile-based
+  verification: gates, receipts, partner pins, hook transport and the hosted
+  lanes
+- [`docs/ui-packages.md`](docs/ui-packages.md): The user-interface packages
+  vendored into the dashboard and how they are replaced
+- [`src/molcrafts_ci/config.py`](src/molcrafts_ci/config.py): The reference of
+  every key of `.github/ci.toml`
+- [`actions`](actions): Each action documents its inputs and outputs in its
+  `action.yml`
+- [Issue tracker](https://github.com/MolCrafts/molcrafts-ci/issues)
+
+## Directory organization
+
+- [`src`](src): The Python packages `molcrafts_ci` (the command line, gate
+  runner, partner resolver, snapshot model and the check implementations
+  under `checks`) and `molci`, the short import name
+- [`profiles`](profiles): The gate registries, one YAML file per profile
+- [`actions`](actions): The composite GitHub Actions
+- [`.github/workflows`](.github/workflows): The reusable workflows and this
+  repository's own release workflow
+- [`site`](site): The dashboard
+- [`scripts`](scripts): Repository checks and the generator of the
+  dashboard's mock data
+- [`tests`](tests): Unit tests and workflow fixtures
+- [`docs`](docs): Design notes
+
+## Contributing
+
+Changes are submitted as pull requests against the `dev` branch. The hooks in
+`.pre-commit-config.yaml` run `molci check` for the pre-commit and pre-push
+stages, and the `ci` workflow runs the same checks. A change to a profile,
+workflow or action reaches a consuming repository only when that repository
+moves its pin with `molci partners pin-ci`.
+
+## License
+
+molcrafts-ci is distributed under the [BSD 3-Clause License](LICENSE).
