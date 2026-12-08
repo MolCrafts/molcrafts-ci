@@ -1,0 +1,28 @@
+{
+  "manifest": {
+    "observation_id": null,
+    "producer": "playwright",
+    "profile": "linux-x86_64",
+    "provenance": {},
+    "record": "tests",
+    "schema_version": "3",
+    "source": {
+      "commit": "1371741ddefb3def441c292ba1ea1dba54a5da34",
+      "producer_version": null,
+      "ref": "refs/heads/master",
+      "repository": "MolCrafts/molcrafts-ui",
+      "run_attempt": 1,
+      "timestamp": "2026-12-08T18:45:48Z",
+      "workflow_run": 48132731739
+    },
+    "tracking": {
+      "enabled": true,
+      "generation": 1
+    }
+  },
+  "payload": {
+    "failed": 0,
+    "passed": 154,
+    "skipped": 0
+  }
+}
