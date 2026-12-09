@@ -249,7 +249,10 @@ def main(gate: str) -> int:
             raise ValueError("CUDA validation requires the configured aarch64 GH200 environment")
         kind = gate.removesuffix("-build")
         build = BUILD if kind == "native" else ROOT / "build/molci" / kind
-        modules = {name: name != "cuda" or kind == "cuda" for name in PRODUCT_MODULES}
+        # A GPU backend is built only by its own gate: the native gate has
+        # neither a CUDA toolkit nor ROCm.
+        gpu_backends = ("cuda", "hip")
+        modules = {name: name not in gpu_backends or name == kind for name in PRODUCT_MODULES}
         if kind == "hf":
             modules = {"hf": True, "evaluate": True}
         config = InstallConfig(
