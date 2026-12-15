@@ -4,34 +4,43 @@
 [![PyPI](https://img.shields.io/pypi/v/molcrafts-ci?label=PyPI)](https://pypi.org/project/molcrafts-ci/)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-molcrafts-ci is the continuous-integration system shared by the MolCrafts
-repositories. It consists of `molci`, a command-line program that runs the
-checks of a repository in its git hooks and on GitHub Actions; the reusable
-workflows and composite actions that the repositories call; a snapshot format
-in which test, coverage and benchmark results are recorded; and a dashboard
-that displays the history of those snapshots. `molci` is written in Python and
-distributed as the package `molcrafts-ci` (imported as `molci`); the dashboard
-is a React application written in TypeScript.
+Run the same checks locally and on GitHub. Each MolCrafts project declares
+its checks once, selects a release of the shared runner and records results
+on the [dashboard](site). A failing job should tell you what to rerun locally.
 
-A project that keeps its own CI scripts ends up with hooks that run one set of
-commands and workflows that run another, with a copy of the same workflow
-logic in every repository, and with builds that are tested against whichever
-branch a neighbouring checkout happens to be on. molcrafts-ci is built so that
-each check has one definition, held here. A repository supplies its source
-tree and one file of pins, `.github/partners.env`; its hooks, its workflows
-and the shared actions all resolve to the molcrafts-ci commit named there, and
-the repositories it is built against are fetched at the commits named there.
-The gate that passes before a push is then the gate that GitHub runs.
+## Choose a CI release
 
-molcrafts-ci is in alpha. Gate registries and commands change between
-revisions, which is why a repository pins a full commit and not a branch. Two
-configuration forms are in use: a named profile, selected by `CI_PROFILE`, and
-the older `.github/ci.toml`.
+From a consumer checkout, use the new CLI after v0.3.0 is published.
+
+```bash
+molci partners pin-ci latest    # select the highest stable vX.Y.Z tag once
+molci partners pin-ci v0.3.0    # or select an exact published version
+git diff
+```
+
+The command updates shared workflow calls, composite actions, hooks,
+`CI_REF` and existing uv sources together. Review and commit the diff.
+An exact version stays in the files. Older commit pins still work while
+repositories migrate. Keep source commits in build records and lockfiles
+so every test result can be traced back to the code that ran.
+
+## Which checks run?
+
+For the reusable `ci.yml` workflow, `.github/ci.toml` defines the checks.
+
+| Event | Checks |
+| --- | --- |
+| MolCrafts feature push | First leg of each pre-commit check. If none exist, first leg of each check. |
+| Pull request to MolCrafts, integration push, manual run | Full matrix |
+| Fork push | Full matrix, reused for pull requests within that fork |
+
+Repositories using `CI_PROFILE` select their own platform lanes through
+`context.yml`. Release verification still requires the exact tested source.
 
 ## Installing molcrafts-ci
 
 `molci` needs Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git.
-In a repository that pins molcrafts-ci, it is installed at the pinned commit
+In a repository that pins molcrafts-ci, it is installed at the selected release
 and the hooks are installed by `molci` itself:
 
 ```bash
@@ -39,11 +48,11 @@ uv tool install "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@$(
 molci doctor --install-hooks
 ```
 
-In a workflow, the `setup-molci` action puts the same commit's `molci` on
+In a workflow, the `setup-molci` action puts the same release's `molci` on
 `PATH`:
 
 ```yaml
-- uses: MolCrafts/molcrafts-ci/actions/setup-molci@<commit>
+- uses: MolCrafts/molcrafts-ci/actions/setup-molci@v0.3.0
 ```
 
 Tagged releases are published to PyPI as `molcrafts-ci`
@@ -79,24 +88,23 @@ npm --prefix site run build
 ## Example
 
 A repository that uses a profile carries two files. `.github/partners.env`
-names its profile, the molcrafts-ci commit and the commits of the repositories
-it is built against; this is the file of molpy:
+names the profile, CI version and partner revisions. For example, after v0.3.0 ships:
 
 ```ini
 SELF=molrs
 CI_PROFILE=rust-python
 MOLREC_REPOSITORY=MolCrafts/molrec
-MOLREC_REF=5707ec1d49d2049796ef46fb61c0775b986e753a
-CI_REF=f545bed45f7b6314d81b926fdb7e819f040eeafd
+MOLREC_REF=dev
+CI_REF=v0.3.0
 ```
 
-`.pre-commit-config.yaml` takes both hooks from the same commit:
+`.pre-commit-config.yaml` takes both hooks from the same release:
 
 ```yaml
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: https://github.com/MolCrafts/molcrafts-ci
-    rev: f545bed45f7b6314d81b926fdb7e819f040eeafd
+    rev: v0.3.0
     hooks:
       - id: molci-commit
       - id: molci-push
@@ -128,8 +136,8 @@ molci run python       # one gate and the gates it depends on
   - `hook --stage`: The entry point of the two git hooks
   - `partners check`, `fetch`, `fetch-all`, `fetch-one`, `run --`: Verify,
     check out and build inside the pinned partner layout
-  - `partners pin-ci SHA`: Moves `CI_REF` and every shared action and workflow
-    reference to one commit
+  - `partners pin-ci VERSION`: Moves `CI_REF` and every shared action and workflow
+    reference to one published version
 - `molci` in a repository with `.github/ci.toml`
   - `check`: Runs the named checks, or every check of a stage
   - `plan`: Emits the job matrix of a CI run

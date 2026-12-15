@@ -4,8 +4,8 @@ The rules, in full:
 
 - A pull request inside a fork is skipped: the push to that fork already ran
   every check.
-- A push to a feature branch of MolCrafts runs the first leg of each check
-  (linux, the first Python). Every other run (dev, master, tags, pull
+- A push to a feature branch of MolCrafts runs the first leg of pre-commit
+  checks, falling back to one leg per check if none exist. Every other run (dev, master, tags, pull
   requests, forks, dispatches) runs every leg.
 - Each OS runs the first Python of a check; any further Python runs on the
   first OS only.
@@ -55,6 +55,12 @@ def legs(config: Config, event: Event, *, stages: tuple[str, ...]) -> list[dict[
         return []
     rows: list[dict[str, Any]] = []
     publishing = _publishing(config, event)
+    if (
+        event.feature_push
+        and "pre-commit" in stages
+        and any(check.stage == "pre-commit" for check in config.checks)
+    ):
+        stages = ("pre-commit",)
     for check in config.checks:
         if check.stage not in stages:
             continue

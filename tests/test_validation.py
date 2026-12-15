@@ -34,6 +34,16 @@ def repo(tmp_path):
     return tmp_path
 
 
+def test_profile_uses_exact_release(repo):
+    pins = repo / ".github/partners.env"
+    pins.write_text("CI_REF=v0.3.0\n")
+    assert v.pins(repo)["CI_REF"] == "v0.3.0"
+    for ref in ("latest", "v1", "dev", "v1.2.3-extra"):
+        pins.write_text(f"CI_REF={ref}\n")
+        with pytest.raises(ValueError, match="CI_REF"):
+            v.pins(repo)
+
+
 @pytest.fixture
 def config():
     return dict(
@@ -116,7 +126,15 @@ def test_partner_source_mutation_never_enters_success_cache(repo, config):
     assert not list((repo / ".git/molci/success").glob("*.json"))
 
 
-def test_artifact_export_keeps_other_products_in_success_receipt(repo, config):
+def test_artifact_export_keeps_other_products_in_success_receipt(repo, config, monkeypatch):
+    hashed = []
+    original = v.Runner.artifacts
+
+    def track(self, key, gate):
+        hashed.append(gate["id"])
+        return original(self, key, gate)
+
+    monkeypatch.setattr(v.Runner, "artifacts", track)
     gate = config["gates"][0]
     gate.update(
         produces=["*.whl", "*.tar.gz"],
@@ -128,6 +146,7 @@ def test_artifact_export_keeps_other_products_in_success_receipt(repo, config):
     config["gates"][1]["run"] = '[ "$(cat "$TESTED_WHEEL")" = wheel ]; printf p >> .git/count'
     assert execute(repo, config) == "p"
     assert execute(repo, config) == "p"
+    assert hashed.count("core") == 2  # once when built and once on the cache hit
     sdist = next((repo / ".git/molci/artifacts").glob("*/*.tar.gz"))
     sdist.write_text("corrupt")
     assert execute(repo, config) == "p"

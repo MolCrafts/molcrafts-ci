@@ -5,12 +5,12 @@ description: >
   every job reaching it through `needs`, the `skip-pr` gate on every job a
   pull request can run (transitive skipping included), the `publish` gate on
   every upload, the canonical workflow-level `concurrency` block, shared
-  actions at an immutable commit SHA, no stray workflow_call comment, and `<file> / <what>`
+  actions at a release version, no stray workflow_call comment, and `<file> / <what>`
   job names, the four workflow files, test.yml's `test / result` and the
   targets .github/release.toml declares. Fails with one `file:line: job: [rule] message` per violation.
 
   Run it from every repository's test.yml, after actions/checkout:
-  `uses: MolCrafts/molcrafts-ci/actions/check-workflows@<commit SHA>`. The script
+  `uses: MolCrafts/molcrafts-ci/actions/check-workflows@v0.3.0`. The script
   is a PEP 723 script (Python and PyYAML come through uv, nothing global).
 inputs:
   path:
@@ -19,7 +19,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+    - uses: astral-sh/setup-uv@v10.2.0
     - shell: bash
       env:
         ROOT: ${{ inputs.path }}

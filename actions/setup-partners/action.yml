@@ -2,7 +2,7 @@ name: setup-partners
 description: >
   Check out the partner repositories this one is built against. Shared by
   every MolCrafts repository as
-  MolCrafts/molcrafts-ci/actions/setup-partners@<commit SHA>.
+  MolCrafts/molcrafts-ci/actions/setup-partners@v0.3.0.
 
   Without `repository`: every partner .github/partners.env names, into
   ../<name> (the layout path dependencies expect), at the commit

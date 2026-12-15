@@ -3,7 +3,7 @@ description: >
   Every CI decision that depends on where a run happens -- fork or upstream,
   feature or integration ref, which test tier, whether a pull request is a
   duplicate of its push -- made once, here. Shared by every MolCrafts
-  repository as MolCrafts/molcrafts-ci/actions/ci-context@<commit SHA>, from one
+  repository as MolCrafts/molcrafts-ci/actions/ci-context@v0.3.0, from one
   first job per workflow (`<file> / context`) whose outputs every other job
   reads through `needs.context.outputs.*`.
 
@@ -109,7 +109,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+    - uses: astral-sh/setup-uv@v10.2.0
       if: inputs.profile != ''
     - id: context
       shell: bash

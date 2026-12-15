@@ -68,7 +68,7 @@ jobs:
         with:
           profile: ${{ inputs.profile }}
           native: ${{ steps.context.outputs.native }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@v7.0.1
         if: steps.context.outputs.nightly == 'true' || steps.context.outputs.publish == 'true'
         with:
           ref: ${{ steps.context.outputs.source-ref }}

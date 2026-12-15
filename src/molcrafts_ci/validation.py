@@ -67,8 +67,11 @@ def pins(root: Path) -> dict[str, str]:
             if not sep or key in result:
                 raise ValueError(f"{path}: invalid or duplicate pin: {line!r}")
             result[key] = value.strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", result.get("CI_REF", "")):
-        raise ValueError(f"{path}: CI_REF must be an immutable full lowercase commit SHA")
+    from molcrafts_ci.partners import CI_VERSION, SHA
+
+    ref = result.get("CI_REF", "")
+    if not (CI_VERSION.fullmatch(ref) or SHA.fullmatch(ref)):
+        raise ValueError(f"{path}: CI_REF must name a release such as v0.3.0")
     return result
 
 
@@ -398,24 +401,28 @@ class Runner:
             if not files:
                 raise ValueError(f"{gate['id']}: missing artifact {directory / pattern}")
             for path in files:
-                result[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+                with path.open("rb") as stream:
+                    result[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
         for pattern in gate.get("workspace_artifacts", []):
             files = sorted(path for path in self.root.glob(pattern) if path.is_file())
             if not files:
                 raise ValueError(f"{gate['id']}: missing build artifact {pattern}")
             for path in files:
-                result[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+                with path.open("rb") as stream:
+                    result[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
         return result
 
-    def cached(self, key: str, gate: dict) -> bool:
+    def cached_receipt(self, key: str, gate: dict) -> dict | None:
         path = self.cache / "success" / f"{key}.json"
         if not path.is_file():
-            return False
+            return None
         try:
             receipt = json.loads(path.read_text("utf-8"))
-            return receipt == {"key": key, "artifacts": self.artifacts(key, gate)}
+            if receipt == {"key": key, "artifacts": self.artifacts(key, gate)}:
+                return receipt
+            return None
         except (OSError, ValueError):
-            return False
+            return None
 
     def execute(
         self,
@@ -443,12 +450,10 @@ class Runner:
                     raise ValueError(f"UNSUPPORTED PLATFORM {self.platform}: required gate {name}")
                 key = self.key(gate)
                 self.keys[name] = key
-                hit = (
-                    not full
-                    and not gate.get("always")
-                    and bool(gate.get("inputs"))
-                    and self.cached(key, gate)
-                )
+                record = None
+                if not full and not gate.get("always") and gate.get("inputs"):
+                    record = self.cached_receipt(key, gate)
+                hit = record is not None
                 if explain:
                     reason = (
                         "matching successful receipt and artifacts"
@@ -457,11 +462,9 @@ class Runner:
                     )
                     print(f"{'CACHED' if hit else 'SELECT'}  {name}: {reason}")
                     if hit:
-                        self.keys[name] = digest(
-                            {"key": key, "artifacts": self.artifacts(key, gate)}
-                        )
+                        self.keys[name] = digest(record)
                     continue
-                if hit:
+                if record is not None:
                     print(f"CACHED  {name}", flush=True)
                 else:
                     receipt = self.cache / "success" / f"{key}.json"
@@ -492,7 +495,7 @@ class Runner:
                 if gate.get("artifact_environment"):
                     artifacts = [
                         p
-                        for p in self.artifacts(key, gate)
+                        for p in record["artifacts"]
                         if Path(p).match(gate.get("artifact_export", "*"))
                     ]
                     if len(artifacts) != 1:
@@ -507,7 +510,9 @@ class Runner:
                     code = self.launch(name, gate["restore"], log, self.env | gate.get("env", {}))
                     if code:
                         return code
-                self.keys[name] = digest({"key": key, "artifacts": self.artifacts(key, gate)})
+                    if self.artifacts(key, gate) != record["artifacts"]:
+                        raise ValueError(f"{name}: restore modified verified artifacts")
+                self.keys[name] = digest(record)
             if contents(self.root) != self.files or any(
                 contents(path) != snapshot for path, snapshot in self.repositories.items()
             ):
