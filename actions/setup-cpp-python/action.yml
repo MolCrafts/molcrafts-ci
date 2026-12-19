@@ -58,9 +58,9 @@ runs:
           build/molci
           !build/molci/ccache/**
           build/ci-partners
-        key: cpp-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ steps.environment.outputs.identity }}-${{ hashFiles('rust-toolchain.toml', 'python/uv.lock', '.github/partners.env') }}-${{ github.sha }}
+        key: cpp-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ steps.environment.outputs.identity }}-${{ hashFiles('rust-toolchain.toml', 'python/pyproject.toml', '.github/partners.env') }}-${{ github.sha }}
         restore-keys: |
-          cpp-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ steps.environment.outputs.identity }}-${{ hashFiles('rust-toolchain.toml', 'python/uv.lock', '.github/partners.env') }}-
+          cpp-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ steps.environment.outputs.identity }}-${{ hashFiles('rust-toolchain.toml', 'python/pyproject.toml', '.github/partners.env') }}-
     # ccache checks each compile's source, headers and arguments itself. Keep
     # those objects across CI/dependency pin updates; never restore receipts.
     - if: inputs.native == 'true'

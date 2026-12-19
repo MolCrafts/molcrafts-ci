@@ -80,9 +80,11 @@ def main(gate: str) -> int:
         sources = tomllib.loads((ROOT / "python/pyproject.toml").read_text("utf-8"))["tool"]["uv"][
             "sources"
         ]
-        for package, key in (("molcrafts-molpy", "MOLPY"), ("molcrafts-ci", "CI")):
-            if sources[package].get("rev") != declared[f"{key}_REF"]:
-                raise ValueError(f"{package}: uv source must match {key}_REF in partners.env")
+        # molpy is built from the sibling checkout setup-partners puts at MOLPY_REF.
+        if sources["molcrafts-molpy"].get("path") != "../../molpy/molpy":
+            raise ValueError("molcrafts-molpy: uv source must be the sibling ../../molpy/molpy")
+        if sources["molcrafts-ci"].get("rev") != declared["CI_REF"]:
+            raise ValueError("molcrafts-ci: uv source must match CI_REF in partners.env")
         version_tree = ast.parse((ROOT / "python/src/atomiverse/__init__.py").read_text("utf-8"))
         version = next(
             ast.literal_eval(node.value)
@@ -109,11 +111,10 @@ def main(gate: str) -> int:
             and os.environ.get("GITHUB_REF_NAME") != f"v{version}"
         ):
             raise ValueError(f"release tag must be v{version}")
-        subprocess.run(["uv", "--directory", "python", "lock", "--check"], check=True)
         return 0
 
-    # Resolve every Python dependency from one lock, without silently building
-    # or replacing either project. Their exact wheels are installed below.
+    # Resolve every Python dependency, without silently building or replacing
+    # either project. Their exact wheels are installed below.
     if os.environ.get("MOLCI_ATV_ENV") != "1":
         extras = ["dev", "native"]
         if gate == "docs":
@@ -125,7 +126,6 @@ def main(gate: str) -> int:
             "--directory",
             "python",
             "sync",
-            "--locked",
             "--group",
             "ci",
             "--no-install-project",

@@ -4,7 +4,6 @@ global_inputs:
   - .github/**
   - .pre-commit-config.yaml
   - python/pyproject.toml
-  - python/uv.lock
   - python/.python-version
   - rust-toolchain.toml
 environment:
@@ -84,7 +83,7 @@ gates:
   - id: pins
     stage: pre-commit
     run: molci:atomiverse:pins
-    inputs: [python/pyproject.toml, python/uv.lock, .github/partners.env, CMakeLists.txt, python/src/atomiverse/__init__.py, Doxyfile]
+    inputs: [python/pyproject.toml, .github/partners.env, CMakeLists.txt, python/src/atomiverse/__init__.py, Doxyfile]
     tools: [uv]
   - id: partners
     stage: pre-push
