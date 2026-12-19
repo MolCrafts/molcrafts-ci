@@ -3,7 +3,7 @@ description: >
   Node (.nvmrc when the repository has one, else node-version) with the npm
   workspace installed: `npm ci` against a lockfile, `npm install` without one.
   Shared by every MolCrafts repository as
-  MolCrafts/molcrafts-ci/actions/setup-node@master.
+  MolCrafts/molcrafts-ci/actions/setup-node@v0.3.0.
 inputs:
   node-version:
     description: Node version when the repository has no .nvmrc
@@ -20,7 +20,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+    - uses: actions/setup-node@v7.1.0
       with:
         node-version: ${{ hashFiles('.nvmrc') == '' && inputs.node-version || '' }}
         node-version-file: ${{ hashFiles('.nvmrc') != '' && '.nvmrc' || '' }}

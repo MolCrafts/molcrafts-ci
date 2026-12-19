@@ -34,6 +34,16 @@ def repo(tmp_path):
     return tmp_path
 
 
+def test_profile_uses_exact_release(repo):
+    pins = repo / ".github/partners.env"
+    pins.write_text("CI_REF=v0.3.0\n")
+    assert v.pins(repo)["CI_REF"] == "v0.3.0"
+    for ref in ("latest", "v1", "dev", "v1.2.3-extra"):
+        pins.write_text(f"CI_REF={ref}\n")
+        with pytest.raises(ValueError, match="CI_REF"):
+            v.pins(repo)
+
+
 @pytest.fixture
 def config():
     return dict(
@@ -116,7 +126,15 @@ def test_partner_source_mutation_never_enters_success_cache(repo, config):
     assert not list((repo / ".git/molci/success").glob("*.json"))
 
 
-def test_artifact_export_keeps_other_products_in_success_receipt(repo, config):
+def test_artifact_export_keeps_other_products_in_success_receipt(repo, config, monkeypatch):
+    hashed = []
+    original = v.Runner.artifacts
+
+    def track(self, key, gate):
+        hashed.append(gate["id"])
+        return original(self, key, gate)
+
+    monkeypatch.setattr(v.Runner, "artifacts", track)
     gate = config["gates"][0]
     gate.update(
         produces=["*.whl", "*.tar.gz"],
@@ -128,6 +146,7 @@ def test_artifact_export_keeps_other_products_in_success_receipt(repo, config):
     config["gates"][1]["run"] = '[ "$(cat "$TESTED_WHEEL")" = wheel ]; printf p >> .git/count'
     assert execute(repo, config) == "p"
     assert execute(repo, config) == "p"
+    assert hashed.count("core") == 2  # once when built and once on the cache hit
     sdist = next((repo / ".git/molci/artifacts").glob("*/*.tar.gz"))
     sdist.write_text("corrupt")
     assert execute(repo, config) == "p"
@@ -142,6 +161,126 @@ def test_missing_workspace_binary_invalidates_the_producer(repo, config):
     (repo / ".git/built-binary").unlink()
     assert execute(repo, config) == "cpc"
     assert (repo / ".git/built-binary").read_text() == "executable"
+
+
+def verify(repo, config) -> int:
+    runner = v.Runner(repo, config)
+    return runner.execute(runner.select())
+
+
+def test_cached_success_restores_the_workspace_state_it_left(repo, config):
+    # The gate installs the wheel it tests; a failing run of other sources
+    # installs its own build. Back on the tested sources, the cached success
+    # must put the tested wheel back, not credit the other build.
+    gate = config["gates"][0]
+    gate.update(
+        produces=["*.whl"],
+        artifact_directory="WHEEL_DIR",
+        artifact_environment="TESTED_WHEEL",
+        run='cp core.rs "$WHEEL_DIR/core.whl"; cp core.rs .git/installed; grep -qx core core.rs',
+        restore='cp "$TESTED_WHEEL" .git/installed',
+    )
+    config["gates"] = [gate]
+    installed = repo / ".git/installed"
+    assert verify(repo, config) == 0
+    (repo / "core.rs").write_text("broken")
+    assert verify(repo, config) != 0
+    assert installed.read_text() == "broken"
+    (repo / "core.rs").write_text("core")
+    assert verify(repo, config) == 0
+    assert installed.read_text() == "core"
+
+
+def test_failed_restore_fails_the_cached_gate(repo, config):
+    config["gates"][0]["restore"] = "[ ! -f .git/fail ]"
+    assert verify(repo, config) == 0
+    assert verify(repo, config) == 0
+    (repo / ".git/fail").touch()
+    assert verify(repo, config) != 0
+    assert (repo / ".git/count").read_text() == "cp"
+
+
+@pytest.fixture
+def uv_calls(repo, monkeypatch):
+    """A uv on PATH that records its arguments, names a fake interpreter for
+    `python -c` and fails pytest unless core.rs holds the tested source."""
+    tools = repo / ".git/bin"
+    tools.mkdir()
+    calls = repo / ".git/uv-calls"
+    uv = tools / "uv"
+    uv.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$*\" >> '{calls}'\n"
+        'case "$*" in\n'
+        '  *"python -c"*) printf /fake/python ;;\n'
+        '  *" pytest -q"*) grep -qx core core.rs ;;\n'
+        "esac\n"
+    )
+    uv.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    return calls
+
+
+def test_cached_python_reinstalls_its_tested_wheel(repo, uv_calls):
+    # The rust-python profile's own `python` restore.
+    config = v.profile(repo)
+    gate = next(g for g in config["gates"] if g["id"] == "python")
+    gate.update(
+        run='cp core.rs "$MOLPY_WHEEL_DIR/molcrafts_molpy-0-py3-none-any.whl"; '
+        "grep -qx core core.rs",
+        inputs=["core.rs"],
+        extra_inputs=[],
+        depends_on=[],
+        tools=[],
+    )
+    config["gates"] = [gate]
+    assert verify(repo, config) == 0
+    (repo / "core.rs").write_text("broken")
+    assert verify(repo, config) != 0
+    (repo / "core.rs").write_text("core")
+    runner = v.Runner(repo, config)
+    assert runner.execute(runner.select()) == 0
+    wheel = Path(runner.env["MOLPY_TESTED_WHEEL"])
+    assert wheel.read_text() == "core"
+    (install,) = [c for c in uv_calls.read_text().splitlines() if c.startswith("pip install")]
+    assert install.endswith(f"--no-deps --reinstall {wheel.as_posix()}")
+
+
+def test_cached_molpack_python_reinstalls_its_tested_wheels(repo, uv_calls):
+    # The molpack profile's own `python` gate and restore; only the two wheel
+    # builds are replaced.
+    (repo / ".gitignore").write_text(".venv/\n")
+    pins = repo / ".github/partners.env"
+    pins.write_text(pins.read_text().replace("rust-python", "molpack"))
+    config = v.profile(repo)
+    gates = {g["id"]: g for g in config["gates"]}
+    gates["molpy-wheel"].update(
+        run='cp core.rs "$MOLPY_WHEEL_DIR/molcrafts_molpy-0-py3-none-any.whl"; '
+        "mkdir -p python/.venv; printf environment > python/.venv/pyvenv.cfg",
+        inputs=["core.rs"],
+        depends_on=[],
+        repositories=[],
+    )
+    gates["molpack-wheel"].update(
+        run='cp core.rs "$MOLPACK_WHEEL_DIR/molpack-0-py3-none-any.whl"',
+        inputs=["core.rs"],
+        repositories=[],
+    )
+    config["gates"] = [gates[name] for name in ("molpy-wheel", "molpack-wheel", "python")]
+    for gate in config["gates"]:
+        gate["tools"] = []
+    assert verify(repo, config) == 0
+    (repo / "core.rs").write_text("broken")
+    assert verify(repo, config) != 0
+    (repo / "core.rs").write_text("core")
+    uv_calls.unlink()
+    runner = v.Runner(repo, config)
+    assert runner.execute(runner.select()) == 0
+    wheels = [Path(runner.env[n]) for n in ("MOLPY_TESTED_WHEEL", "MOLPACK_TESTED_WHEEL")]
+    assert [w.read_text() for w in wheels] == ["core", "core"]
+    (install,) = [c for c in uv_calls.read_text().splitlines() if c.startswith("pip install")]
+    assert install.endswith("--force-reinstall " + " ".join(w.as_posix() for w in wheels))
+    assert not [c for c in uv_calls.read_text().splitlines() if c.endswith(" pytest -q")]
 
 
 def test_molpack_exports_its_wheel_without_the_venv_marker(repo, config):

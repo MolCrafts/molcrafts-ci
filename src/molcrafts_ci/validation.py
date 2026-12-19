@@ -67,8 +67,11 @@ def pins(root: Path) -> dict[str, str]:
             if not sep or key in result:
                 raise ValueError(f"{path}: invalid or duplicate pin: {line!r}")
             result[key] = value.strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", result.get("CI_REF", "")):
-        raise ValueError(f"{path}: CI_REF must be an immutable full lowercase commit SHA")
+    from molcrafts_ci.partners import CI_VERSION, SHA
+
+    ref = result.get("CI_REF", "")
+    if not (CI_VERSION.fullmatch(ref) or SHA.fullmatch(ref)):
+        raise ValueError(f"{path}: CI_REF must name a release such as v0.3.0")
     return result
 
 
@@ -398,24 +401,28 @@ class Runner:
             if not files:
                 raise ValueError(f"{gate['id']}: missing artifact {directory / pattern}")
             for path in files:
-                result[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+                with path.open("rb") as stream:
+                    result[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
         for pattern in gate.get("workspace_artifacts", []):
             files = sorted(path for path in self.root.glob(pattern) if path.is_file())
             if not files:
                 raise ValueError(f"{gate['id']}: missing build artifact {pattern}")
             for path in files:
-                result[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+                with path.open("rb") as stream:
+                    result[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
         return result
 
-    def cached(self, key: str, gate: dict) -> bool:
+    def cached_receipt(self, key: str, gate: dict) -> dict | None:
         path = self.cache / "success" / f"{key}.json"
         if not path.is_file():
-            return False
+            return None
         try:
             receipt = json.loads(path.read_text("utf-8"))
-            return receipt == {"key": key, "artifacts": self.artifacts(key, gate)}
+            if receipt == {"key": key, "artifacts": self.artifacts(key, gate)}:
+                return receipt
+            return None
         except (OSError, ValueError):
-            return False
+            return None
 
     def execute(
         self,
@@ -443,12 +450,10 @@ class Runner:
                     raise ValueError(f"UNSUPPORTED PLATFORM {self.platform}: required gate {name}")
                 key = self.key(gate)
                 self.keys[name] = key
-                hit = (
-                    not full
-                    and not gate.get("always")
-                    and bool(gate.get("inputs"))
-                    and self.cached(key, gate)
-                )
+                record = None
+                if not full and not gate.get("always") and gate.get("inputs"):
+                    record = self.cached_receipt(key, gate)
+                hit = record is not None
                 if explain:
                     reason = (
                         "matching successful receipt and artifacts"
@@ -457,11 +462,9 @@ class Runner:
                     )
                     print(f"{'CACHED' if hit else 'SELECT'}  {name}: {reason}")
                     if hit:
-                        self.keys[name] = digest(
-                            {"key": key, "artifacts": self.artifacts(key, gate)}
-                        )
+                        self.keys[name] = digest(record)
                     continue
-                if hit:
+                if record is not None:
                     print(f"CACHED  {name}", flush=True)
                 else:
                     receipt = self.cache / "success" / f"{key}.json"
@@ -471,52 +474,11 @@ class Runner:
                     if gate.get("artifact_directory"):
                         self.env[gate["artifact_directory"]] = artifact_dir.as_posix()
                     log = self.cache / "logs" / f"{name}-{key}.log"
-                    log.parent.mkdir(parents=True, exist_ok=True)
-                    command = gate["run"]
-                    if command.startswith("molci:"):
-                        command = self.internal(command)
-                    else:
-                        command = [
-                            bash_executable(),
-                            "--noprofile",
-                            "--norc",
-                            "-euo",
-                            "pipefail",
-                            "-c",
-                            command,
-                        ]
                     print(f"RUN     {name} (log: {log})", flush=True)
                     started = time.monotonic()
-                    with log.open("w", encoding="utf-8") as stream:
-                        code = execute_command(
-                            command, self.root, self.env | gate.get("env", {}), stream
-                        )
+                    code = self.launch(name, gate["run"], log, self.env | gate.get("env", {}))
                     if code:
-                        print(log.read_text("utf-8", errors="replace")[-8000:], file=sys.stderr)
-                        output = log.read_text("utf-8", errors="replace")
-                        kind = "SOURCE/TEST FAILURE"
-                        if code < 0 or code in (130, 143):
-                            kind = "CANCELLED"
-                        elif code == 127:
-                            kind = "MISSING LOCAL TOOL"
-                        elif re.search(
-                            r"Could not resolve host|Connection (?:reset|refused)|timed out",
-                            output,
-                            re.I,
-                        ):
-                            kind = "NETWORK/RUNNER FAILURE"
-                        elif re.search(
-                            r"failed to (?:resolve|get)|No solution found|lockfile.*needs",
-                            output,
-                            re.I,
-                        ):
-                            kind = "DEPENDENCY RESOLUTION FAILURE"
-                        print(
-                            f"FAIL    {name}: {kind} (exit {code}); log: {log}\n"
-                            f"Reproduce: molci run {name}",
-                            file=sys.stderr,
-                        )
-                        return code if code > 0 else 128 - code
+                        return code
                     if contents(self.root) != self.files or any(
                         contents(path) != snapshot for path, snapshot in self.repositories.items()
                     ):
@@ -533,13 +495,24 @@ class Runner:
                 if gate.get("artifact_environment"):
                     artifacts = [
                         p
-                        for p in self.artifacts(key, gate)
+                        for p in record["artifacts"]
                         if Path(p).match(gate.get("artifact_export", "*"))
                     ]
                     if len(artifacts) != 1:
                         raise ValueError(f"{name}: expected exactly one exported artifact")
                     self.env[gate["artifact_environment"]] = Path(artifacts[0]).as_posix()
-                self.keys[name] = digest({"key": key, "artifacts": self.artifacts(key, gate)})
+                if hit and gate.get("restore"):
+                    # A cached success credits the workspace state the gate left
+                    # behind (an installed wheel): a later run of other sources may
+                    # have replaced it, so rebuild it from the verified artifacts.
+                    log = self.cache / "logs" / f"{name}-restore-{key}.log"
+                    print(f"RESTORE {name} (log: {log})", flush=True)
+                    code = self.launch(name, gate["restore"], log, self.env | gate.get("env", {}))
+                    if code:
+                        return code
+                    if self.artifacts(key, gate) != record["artifacts"]:
+                        raise ValueError(f"{name}: restore modified verified artifacts")
+                self.keys[name] = digest(record)
             if contents(self.root) != self.files or any(
                 contents(path) != snapshot for path, snapshot in self.repositories.items()
             ):
@@ -547,6 +520,38 @@ class Runner:
             if not explain:
                 print(f"{label}: PASS", flush=True)
         return 0
+
+    def launch(self, name: str, command: str, log: Path, env: dict) -> int:
+        """Run one profile command into its log; report a failure with its class."""
+        if command.startswith("molci:"):
+            argv = self.internal(command)
+        else:
+            argv = [bash_executable(), "--noprofile", "--norc", "-euo", "pipefail", "-c", command]
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("w", encoding="utf-8") as stream:
+            code = execute_command(argv, self.root, env, stream)
+        if not code:
+            return 0
+        output = log.read_text("utf-8", errors="replace")
+        print(output[-8000:], file=sys.stderr)
+        kind = "SOURCE/TEST FAILURE"
+        if code < 0 or code in (130, 143):
+            kind = "CANCELLED"
+        elif code == 127:
+            kind = "MISSING LOCAL TOOL"
+        elif re.search(
+            r"Could not resolve host|Connection (?:reset|refused)|timed out", output, re.I
+        ):
+            kind = "NETWORK/RUNNER FAILURE"
+        elif re.search(
+            r"failed to (?:resolve|get)|No solution found|lockfile.*needs", output, re.I
+        ):
+            kind = "DEPENDENCY RESOLUTION FAILURE"
+        print(
+            f"FAIL    {name}: {kind} (exit {code}); log: {log}\nReproduce: molci run {name}",
+            file=sys.stderr,
+        )
+        return code if code > 0 else 128 - code
 
     def internal(self, command: str) -> list[str]:
         if command.startswith("molci:atomiverse:"):

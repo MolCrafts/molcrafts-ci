@@ -2,7 +2,7 @@ name: setup-rust
 description: >
   Install the toolchain a rust-toolchain.toml pins (with extra targets or
   components), and cache the build when a cache key is given. Shared by every
-  MolCrafts repository as MolCrafts/molcrafts-ci/actions/setup-rust@master.
+  MolCrafts repository as MolCrafts/molcrafts-ci/actions/setup-rust@v0.3.0.
 inputs:
   toolchain-dir:
     description: Directory whose rust-toolchain.toml pins the compiler
@@ -33,7 +33,7 @@ runs:
         [ -z "$TARGETS" ] || rustup target add $TARGETS
         [ -z "$COMPONENTS" ] || rustup component add $COMPONENTS
     - if: inputs.cache != ''
-      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      uses: Swatinem/rust-cache@v2.9.3
       with:
         shared-key: ${{ inputs.cache }}-${{ runner.os }}
         workspaces: ${{ inputs.workspaces }}

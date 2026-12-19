@@ -402,7 +402,7 @@ def test_immutable_shared_action_refs(tmp_path: Path) -> None:
     assert one(write(tmp_path, "lint.yml", text)) == []
 
 
-@pytest.mark.parametrize("ref", ["a" * 40])
+@pytest.mark.parametrize("ref", ["a" * 40, "v0.3.0"])
 def test_shared_context_workflow_inherits_its_output_contract(tmp_path: Path, ref: str) -> None:
     text = (FIXTURES / "context/good/.github/workflows/lint.yml").read_text()
     spec = yaml.safe_load(text)
@@ -523,7 +523,7 @@ def test_native_workflow_fail_closed(native_workflow, mutation):
     elif mutation == "permissions":
         jobs["native"]["permissions"] = {"id-token": "write"}
     elif mutation == "pin":
-        jobs["native"]["steps"].append({"uses": "actions/checkout@v7"})
+        jobs["native"]["steps"].append({"uses": "actions/checkout@master"})
     else:
         jobs["platform"]["strategy"]["matrix"] = {"include": []}
     path.write_text(yaml.safe_dump(spec, sort_keys=False))

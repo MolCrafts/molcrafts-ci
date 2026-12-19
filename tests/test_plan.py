@@ -58,9 +58,18 @@ def test_integration_push_runs_every_leg() -> None:
     assert rows[2]["runs-on"] == "macos-latest"
 
 
-def test_feature_push_upstream_runs_the_first_leg_only() -> None:
+def test_feature_push_runs_fast_checks_and_pr_runs_every_leg() -> None:
     rows = legs(CONFIG, event(ref="refs/heads/fix-parser"), stages=CI)
-    assert names(rows) == ["lint", "test (linux, 3.12)", "conformance", "site"]
+    assert names(rows) == ["lint"]
+    pr = event(name="pull_request", ref="refs/pull/1/merge", pr_head="MolCrafts/molpy")
+    assert len(legs(CONFIG, pr, stages=CI)) == 7
+
+
+def test_feature_push_without_fast_checks_keeps_first_leg() -> None:
+    config = parse(
+        {"check": {"unit": {"run": "pytest", "os": ["linux", "macos"]}}}, Path("ci.toml")
+    )
+    assert names(legs(config, event(ref="refs/heads/topic"), stages=CI)) == ["unit (linux)"]
 
 
 def test_fork_runs_everything_but_its_pull_request_runs_nothing() -> None:

@@ -58,7 +58,7 @@ successful workflow attempt. Untrusted tests use hosted runners and read-only
 permissions. Weekly measurements and explicitly requested package publication
 are separate; all artifacts use one immutable source commit.
 
-Publish the CI revision first, then use `molci partners pin-ci SHA` to update
+Publish a CI release first, then use `molci partners pin-ci latest` to update
 consumer hooks, Actions and the locked CI dependency together. Run full native
 verification and negative/cache tests before the normal fork-to-upstream PR.
 Keep branch protection on `test / result`. Measure timing and runner minutes

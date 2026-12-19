@@ -29,7 +29,7 @@ scheme (Revisions 2-4), the ones a reviewer cannot be trusted to see:
                nightly.yml on `nightly == 'true'`; stable site/API deployment
                on `deploy == 'true'`
   concurrency  the workflow-level block is exactly the canonical one
-  pin          MolCrafts/molcrafts-ci/actions/* uses an immutable SHA
+  pin          MolCrafts/molcrafts-ci/actions/* uses a release tag
   comment      no comment mentions workflow_call unless the workflow has it
   name         every job is named `<file> / <what>`
   files        the workflow files are test.yml (required), release.yml,
@@ -38,7 +38,7 @@ scheme (Revisions 2-4), the ones a reviewer cannot be trusted to see:
   result       test.yml ends in `result`, named `test / result`: it needs
                every other job, runs `if: always()` and fails unless each
                succeeded or was skipped. It is the one check branch rules
-               require (`molci rulesets`)
+               require
   release      every upload goes to a target .github/release.toml declares
                (molcrafts_ci/release.py: pypi, npm, crates-io,
                vscode-marketplace, github-release, github-pages,
@@ -112,8 +112,12 @@ CONTEXT_WORKFLOW = "MolCrafts/molcrafts-ci/.github/workflows/context.yml@"
 LOCAL_CONTEXT_WORKFLOW = "./.github/workflows/context.yml"
 
 
+# Standalone PEP 723 script: it also checks repositories without molci installed.
+ACTION_REF = r"(?:v[0-9]+(?:\.[0-9]+){0,2}|[0-9a-f]{40})"
+
+
 def valid_action_ref(ref: str) -> bool:
-    return re.fullmatch(r"[0-9a-f]{40}", ref) is not None
+    return re.fullmatch(ACTION_REF, ref) is not None
 
 
 def valid_context_use(use: str, local_ok: bool) -> bool:
@@ -422,8 +426,8 @@ def check_caller(path: Path, root: Path, spec: dict, text: str) -> list[Violatio
     for job_id, job in jobs.items():
         job = job or {}
         ref = CALLER_USES.match(str(job.get("uses"))).group("ref")
-        if not re.fullmatch(r"[0-9a-f]{40}", ref):
-            report(job_id, "pin", f"call ci.yml at a 40-character SHA; got @{ref}")
+        if not valid_action_ref(ref):
+            report(job_id, "pin", f"call ci.yml at a release tag; got @{ref}")
         chosen = str((job.get("with") or {}).get("profile") or "")
         if want and chosen != want:
             report(job_id, "profile", f"with.profile is {chosen!r}; CI_PROFILE is {want!r}")
@@ -643,7 +647,7 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
                 if (
                     len(steps) != 1
                     or not re.fullmatch(
-                        r"MolCrafts/molcrafts-ci/actions/validation-result@[0-9a-f]{40}",
+                        r"MolCrafts/molcrafts-ci/actions/validation-result@" + ACTION_REF,
                         str(steps[0].get("uses", "")),
                     )
                     or steps[0].get("with") != {"needs": "${{ toJSON(needs) }}"}
@@ -708,7 +712,7 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
             guard_inputs["profile"] = profile
         if not any(
             re.fullmatch(
-                r"MolCrafts/molcrafts-ci/actions/release-verify@[0-9a-f]{40}",
+                r"MolCrafts/molcrafts-ci/actions/release-verify@" + ACTION_REF,
                 str(step.get("uses", "")),
             )
             and step.get("with") == guard_inputs
@@ -719,7 +723,7 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
             report(
                 "guard",
                 "release",
-                "use immutable release-verify for exact upstream master verification",
+                "use versioned release-verify for exact upstream master verification",
             )
         for name, job in jobs.items():
             if publish_reasons(job) and "guard" not in needs_of(job):
@@ -752,14 +756,14 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
     for n, raw in enumerate(text.splitlines(), 1):
         if native_profile:
             external = re.search(r"uses:\s*['\"]?([^\s'\"]+)@([^\s'\"]+)", raw)
-            if external and not re.fullmatch(r"[0-9a-f]{40}", external[2]):
-                report(None, "pin", f"{external[1]}: pin an immutable 40-character action SHA", n)
+            if external and not valid_action_ref(external[2]):
+                report(None, "pin", f"{external[1]}: pin an action version like v7.0.1", n)
         for m in SHARED_ACTION.finditer(raw):
             if not valid_action_ref(m.group("ref")):
                 report(
                     None,
                     "pin",
-                    f"{m.group('path')}: requires an immutable SHA; got @{m.group('ref')}",
+                    f"{m.group('path')}: requires a release tag; got @{m.group('ref')}",
                     n,
                 )
         if not has_call and COMMENT_WORKFLOW_CALL.search(raw):
@@ -787,14 +791,14 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
 
 
 def check_actions(root: Path) -> list[Violation]:
-    """The repository's own composite actions must follow @master too."""
+    """The repository's own composite actions must pin a release tag too."""
     out = []
     for path in sorted((root / ".github/actions").glob("**/action.y*ml")):
         rel = path.relative_to(root).as_posix()
         for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for m in SHARED_ACTION.finditer(raw):
                 if not valid_action_ref(m.group("ref")):
-                    msg = f"{m.group('path')}: requires an immutable SHA; got @{m.group('ref')}"
+                    msg = f"{m.group('path')}: requires a release tag; got @{m.group('ref')}"
                     out.append(Violation(rel, n, None, "pin", msg))
     return out
 

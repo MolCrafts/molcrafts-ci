@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(argv[argv.index("--root") + 1]) if "--root" in argv else Path.cwd()
     pin_file = root / ".github/partners.env"
     has_profile = pin_file.is_file() and "CI_PROFILE=" in pin_file.read_text("utf-8")
-    if has_profile and argv[:1] == ["partners"]:
+    if (has_profile and argv[:1] == ["partners"]) or argv[:2] == ["partners", "pin-ci"]:
         os.environ["MOLCRAFTS_PARTNERS_ROOT"] = str(root.resolve())
         from molcrafts_ci import partners
 

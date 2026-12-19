@@ -48,27 +48,51 @@ class ResolutionTests(unittest.TestCase):
             with (
                 patch.object(partners, "ROOT", root),
                 patch.object(partners, "PINS", pins),
-                patch.object(partners, "commit_exists", return_value=True),
+                patch.object(partners, "ls_remote", return_value=SHA),
             ):
-                self.assertEqual(partners.main(["pin-ci", SHA]), 0)
-                self.assertIn("rev: " + SHA, hook.read_text())
-                self.assertEqual(workflow.read_text(), before.replace("@master", "@" + SHA))
-                self.assertEqual(
-                    pins.read_text(), "# preserved\nCI_REF=" + SHA + "\nMOLRS_REF=dev\n"
-                )
-                self.assertEqual(partners.main(["pin-ci", SHA]), 0)
+                self.assertEqual(partners.main(["pin-ci", "v1.2.3"]), 0)
+                self.assertIn("rev: v1.2.3", hook.read_text())
+                self.assertEqual(workflow.read_text(), before.replace("@master", "@v1.2.3"))
+                self.assertEqual(pins.read_text(), "# preserved\nCI_REF=v1.2.3\nMOLRS_REF=dev\n")
+                self.assertEqual(partners.main(["pin-ci", "v1.2.3"]), 0)
 
-    def test_pin_ci_refuses_an_unpublished_commit_before_writing(self):
+    def test_pin_ci_refuses_an_unpublished_tag_before_writing(self):
         with (
-            patch.object(partners, "commit_exists", return_value=False),
+            patch.object(partners, "ls_remote", return_value=None),
             self.assertRaises(SystemExit),
         ):
-            partners.pin_ci(SHA)
+            partners.pin_ci("v1.2.3")
 
-    def test_pin_ci_requires_an_immutable_reference(self):
-        with patch.object(partners, "commit_exists") as lookup, self.assertRaises(SystemExit):
+    def test_pin_ci_requires_a_release(self):
+        with patch.object(partners, "ls_remote") as lookup, self.assertRaises(SystemExit):
             partners.pin_ci("master")
         lookup.assert_not_called()
+
+    def test_latest_refuses_pre_profile_release(self):
+        tags = subprocess.CompletedProcess([], 0, f"{SHA}\trefs/tags/v0.2.0\n")
+        with patch.object(partners, "git", return_value=tags), self.assertRaises(SystemExit):
+            partners.pin_ci("latest")
+
+    def test_latest_writes_highest_stable_version(self):
+        import tempfile
+
+        tags = "".join(
+            f"{SHA}\trefs/tags/{tag}\n" for tag in ["v0.9.9", "v0.12.0", "v1.0.0-rc1", "v2"]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pins = root / "partners.env"
+            pins.write_text("CI_REF=dev\n")
+            with (
+                patch.object(partners, "ROOT", root),
+                patch.object(partners, "PINS", pins),
+                patch.object(partners, "tracked", return_value=[]),
+                patch.object(
+                    partners, "git", return_value=subprocess.CompletedProcess([], 0, tags)
+                ),
+            ):
+                partners.pin_ci("latest")
+                self.assertEqual(pins.read_text(), "CI_REF=v0.12.0\n")
 
     def test_declared_branch_is_not_overridden_by_master_or_a_sibling(self):
         with patch.object(partners, "ls_remote", return_value=SHA) as remote:

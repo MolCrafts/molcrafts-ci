@@ -10,7 +10,7 @@ sibling checkout is on.
 Each partner is a ``<NAME>_REPOSITORY=owner/repo`` + ``<NAME>_REF`` pair,
 checked out as the directory ``<name>`` (lower case). ``<NAME>_REF`` is a
 branch, tag or full commit, used exactly as written. Committed dependency
-manifests pin full commits so a push and its CI run use identical inputs.
+manifests name release tags or commits so a push and its CI run use identical inputs.
 
 Refs are used exactly as declared. No implicit branch matching or local sibling
 fallback is allowed: coordinated changes update partners.env explicitly. Resolve
@@ -28,7 +28,7 @@ once, fetch that exact commit, and verify the checkout before building.
                                   <root>/<SELF> as the working directory and
                                   $PARTNERS_SOURCE naming this checkout (to
                                   copy a result back, e.g. a relocked file).
-    partners.py pin-ci SHA       update CI_REF and every shared Action/workflow
+    partners.py pin-ci VERSION       update CI_REF and every shared Action/workflow
                                   together, after that CI commit is published.
 
 ``run`` keeps its layout in ~/.cache/molcrafts/partners by default, or
@@ -56,6 +56,7 @@ from pathlib import Path
 ROOT = Path(os.environ.get("MOLCRAFTS_PARTNERS_ROOT", Path.cwd())).resolve()
 PINS = ROOT / ".github" / "partners.env"
 SHA = re.compile(r"[0-9a-f]{40}")
+CI_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 CI_USE = re.compile(
     r"(?P<prefix>uses:\s*[\"']?MolCrafts/molcrafts-ci/"
     r"(?:actions/[^@\s\"']+|\.github/workflows/[^@\s\"']+)@)(?P<ref>[^\s\"'#]+)"
@@ -219,22 +220,38 @@ def tracked(basename: str) -> list[Path]:
     ]
 
 
-def pin_ci(commit: str) -> int:
-    """Update one repository's shared CI references as one verifiable batch."""
-    if not SHA.fullmatch(commit):
-        die("pin-ci requires a full lowercase commit SHA")
-    if not commit_exists(url("MolCrafts/molcrafts-ci"), commit):
-        die(f"molcrafts-ci@{commit} is not published; publish the infrastructure first")
+def pin_ci(version: str) -> int:
+    """Resolve latest once and keep hooks, workflows and package sources in sync."""
+    remote = url("MolCrafts/molcrafts-ci")
+    if version == "latest":
+        tags = git("ls-remote", "--tags", "--refs", remote, "refs/tags/v*", quiet=True)
+        if tags.returncode:
+            die(f"cannot list {remote}: {tags.stderr.strip()}")
+        releases = [line.partition("refs/tags/")[2] for line in tags.stdout.splitlines()]
+        version = max(
+            (tag for tag in releases if CI_VERSION.fullmatch(tag)),
+            key=lambda tag: tuple(map(int, tag[1:].split("."))),
+            default="",
+        )
+        if not version:
+            die("no stable molcrafts-ci release tags found")
+    elif not CI_VERSION.fullmatch(version):
+        die("pin-ci expects vMAJOR.MINOR.PATCH or latest")
+    elif not ls_remote(remote, f"refs/tags/{version}"):
+        die(f"molcrafts-ci@{version} is not published; publish the infrastructure first")
+    if tuple(map(int, version[1:].split("."))) < (0, 3, 0):
+        die(f"{version} predates versioned CI references; publish v0.3.0 or newer first")
+    print(f"molcrafts-ci {version}")
     paths = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
     paths += sorted((ROOT / ".github/actions").glob("**/action.y*ml"))
     paths += [p for p in [ROOT / ".pre-commit-config.yaml"] if p.is_file()]
     for path in paths:
         before = path.read_text(encoding="utf-8")
-        after = CI_USE.sub(lambda match: match["prefix"] + commit, before)
+        after = CI_USE.sub(lambda match: match["prefix"] + version, before)
         if path.name == ".pre-commit-config.yaml":
             after = re.sub(
                 r"(repo:\s*https://github\.com/MolCrafts/molcrafts-ci(?:\.git)?\s*\n\s*rev:\s*)\S+",
-                lambda match: match[1] + commit,
+                lambda match: match[1] + version,
                 after,
             )
         if after != before:
@@ -242,7 +259,7 @@ def pin_ci(commit: str) -> int:
             print(path.relative_to(ROOT))
     if PINS.is_file() and "CI_REF" in load():
         before = PINS.read_text(encoding="utf-8")
-        after = re.sub(r"(?m)^CI_REF=.*$", f"CI_REF={commit}", before)
+        after = re.sub(r"(?m)^CI_REF=.*$", f"CI_REF={version}", before)
         if after != before:
             PINS.write_text(after, encoding="utf-8")
             print(PINS.relative_to(ROOT))
@@ -260,7 +277,7 @@ def pin_ci(commit: str) -> int:
             before = manifest.read_text(encoding="utf-8")
             after = re.sub(
                 r'(?m)^(molcrafts-ci\s*=\s*\{[^\n]*\brev\s*=\s*")[^"]+',
-                lambda match: match[1] + commit,
+                lambda match: match[1] + version,
                 before,
             )
             if after != before:

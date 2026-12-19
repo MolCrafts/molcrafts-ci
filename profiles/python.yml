@@ -1,4 +1,4 @@
-# molpy and the other uv/pytest packages. Selected by CI_PROFILE=python.
+# uv/pytest Python packages. Selected by CI_PROFILE=python.
 name: python
 gates:
   - id: workflows

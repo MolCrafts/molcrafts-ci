@@ -252,6 +252,11 @@ gates:
     uv pip install --python "$interpreter" --no-deps --force-reinstall "$MOLPY_TESTED_WHEEL" "$MOLPACK_TESTED_WHEEL"
     uv run --no-sync --directory python python -I -c 'import molpy, molpack; assert "site-packages" in molpy.__file__ and "site-packages" in molpack.__file__'
     PYTHONWARNDEFAULTENCODING=1 uv run --no-sync --directory python pytest -q
+  # A cached success reinstalls the wheels it tested (the install of `run`):
+  # a run on other sources in between leaves its own builds in python/.venv.
+  restore: |
+    interpreter=$(uv run --no-sync --directory python python -c 'import sys; print(sys.executable)')
+    uv pip install --python "$interpreter" --no-deps --force-reinstall "$MOLPY_TESTED_WHEEL" "$MOLPACK_TESTED_WHEEL"
   inputs:
   - python/tests/**
   - python/examples/**
