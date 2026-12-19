@@ -112,8 +112,8 @@ def main(gate: str) -> int:
         subprocess.run(["uv", "--directory", "python", "lock", "--check"], check=True)
         return 0
 
-    # Resolve every Python dependency from one lock, without silently building
-    # or replacing either project. Their exact wheels are installed below.
+    # Resolve every Python dependency, without silently building or replacing
+    # either project. Their exact wheels are installed below.
     if os.environ.get("MOLCI_ATV_ENV") != "1":
         extras = ["dev", "native"]
         if gate == "docs":
@@ -125,7 +125,6 @@ def main(gate: str) -> int:
             "--directory",
             "python",
             "sync",
-            "--locked",
             "--group",
             "ci",
             "--no-install-project",

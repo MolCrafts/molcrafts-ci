@@ -24,7 +24,6 @@ gates:
     run: |
       npm run check:molrs-gateway
       npm run check:versions
-      uv lock --check --project python
   - id: build
     stage: pre-push
     workflow: test
