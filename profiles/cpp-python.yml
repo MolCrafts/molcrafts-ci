@@ -83,7 +83,7 @@ gates:
   - id: pins
     stage: pre-commit
     run: molci:atomiverse:pins
-    inputs: [python/pyproject.toml, .github/partners.env, CMakeLists.txt, python/src/atomiverse/__init__.py, Doxyfile]
+    inputs: [python/pyproject.toml, .github/partners.env, CMakeLists.txt, python/src/atomiverse/__init__.py]
     tools: [uv]
   - id: partners
     stage: pre-push
@@ -147,7 +147,7 @@ gates:
   - id: docs
     stage: pre-push
     run: molci:atomiverse:docs
-    inputs: [docs/**, zensical.toml, Doxyfile]
+    inputs: [docs/**, zensical.toml]
     depends_on: [native-build]
     os: [Linux, Darwin]
     tools: [uv]

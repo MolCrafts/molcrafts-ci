@@ -14,7 +14,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        packages=(libopenblas-pthread-dev libfftw3-dev ninja-build ccache)
+        packages=(libopenblas-pthread-dev libfftw3-dev ninja-build ccache doxygen)
         missing=()
         for package in "${packages[@]}"; do
           dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed' || missing+=("$package")
@@ -29,7 +29,7 @@ runs:
         HOMEBREW_NO_AUTO_UPDATE: '1'
       run: |
         set -euo pipefail
-        for package in libomp openblas fftw ninja ccache; do
+        for package in libomp openblas fftw ninja ccache doxygen; do
           brew list --versions "$package" >/dev/null || brew install "$package"
         done
     - id: environment
