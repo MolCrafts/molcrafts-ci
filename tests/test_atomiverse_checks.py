@@ -26,7 +26,6 @@ def _repository(root: Path, molpy_source: str) -> None:
         f'{{ git = "https://github.com/MolCrafts/molcrafts-ci", rev = "{CI_REF}" }}\n'
     )
     (root / "CMakeLists.txt").write_text("project(Atomiverse VERSION 1.2.3)\n")
-    (root / "Doxyfile").write_text("PROJECT_NUMBER = 1.2.3\n")
 
 
 def _gate(root: Path, monkeypatch: pytest.MonkeyPatch):
