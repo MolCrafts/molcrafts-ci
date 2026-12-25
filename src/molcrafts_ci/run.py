@@ -136,8 +136,8 @@ def push(
         return 0
     files = changed(root)
     checks = [c for c in config.checks if c.stage == "push" and affected(c, files)]
-    if config.partners and checks:
-        workspace.require(root, config, log=log)
+    if checks:
+        workspace.fetch(root, config, log=log)
     logs = Path(_git(root, "rev-parse", "--absolute-git-dir")) / "molci"
     logs.mkdir(exist_ok=True)
     env = _environment(config)
@@ -145,7 +145,8 @@ def push(
     for i, check in enumerate(checks):
         start = time.monotonic()
         output = logs / f"{check.name}.log"
-        code = _limited(root, env, check, output, end - start)
+        python = {"UV_PYTHON": check.python[0]} if check.python else {}
+        code = _limited(root, python | env, check, output, end - start)
         if code is None:
             names = ", ".join(c.name for c in checks[i:])
             log(f"molci: stopped after {budget:.0f} s: {names}; master tests it")

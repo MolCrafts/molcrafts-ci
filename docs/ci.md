@@ -99,4 +99,4 @@ the same repository it is a skipped job, which GitHub counts as passed.
 
 `[partners]` names repositories to check out next to this one, at a branch, tag
 or commit: `molrs = "MolCrafts/molrs@dev"`. `molci partners` fetches the missing
-ones; an existing checkout is used as it is.
+ones, and so does a push; an existing checkout is used as it is.

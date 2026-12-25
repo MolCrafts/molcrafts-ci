@@ -17,7 +17,7 @@
                                            # master: only there; release: a tag
     paths = ["src/*", "tests/*"]           # push: skip unless one of these changed
                                            # (`*` also crosses folders; default: any)
-    setup = "scripts/ci-setup.sh"          # GitHub only, before `run`
+    setup = "scripts/ci-setup.sh"          # GitHub only, before `run`; gets no [env]
     timeout = 30                           # GitHub only: minutes
     cache = ["build/ccache"]               # GitHub only: kept from run to run
     os = ["linux", "macos", "windows"]     # default: linux
