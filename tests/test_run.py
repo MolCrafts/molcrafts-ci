@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from molcrafts_ci import run
+from molcrafts_ci import run, workspace
 from molcrafts_ci.cli import main
-from molcrafts_ci.config import ConfigError, parse
+from molcrafts_ci.config import ConfigError, Partner, parse
 from molcrafts_ci.run import run_checks, select
 
 CONFIG = parse(
@@ -223,3 +223,27 @@ run = "touch published"
     )
     assert main(["check", "--release", "--root", str(tmp_path)]) == 0
     assert (tmp_path / "published").exists() and not (tmp_path / "normal").exists()
+
+
+def test_push_uses_the_first_declared_python(repo: Path) -> None:
+    code, log = push(repo, t={"run": "echo $UV_PYTHON > version", "python": ["3.12", "3.14"]})
+    assert code == 0, log
+    assert (repo / "version").read_text() == "3.12\n"
+
+
+def test_partners_are_cloned_at_their_commit_and_then_left_alone(tmp_path, monkeypatch) -> None:
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tmp_path / "origin")]
+    (tmp_path / "origin").mkdir()
+    subprocess.run([*git, "init", "-q", "-b", "dev"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    monkeypatch.setattr(Partner, "url", property(lambda self: str(tmp_path / "origin")))
+    config = parse(
+        {"partners": {"mol": "MolCrafts/mol@dev"}, "check": {"t": {"run": "true"}}}, Path("ci.toml")
+    )
+    (tmp_path / "repo").mkdir()
+    logs: list[str] = []
+    workspace.fetch(tmp_path / "repo", config, log=logs.append)
+    workspace.fetch(tmp_path / "repo", config, log=logs.append)
+    assert (tmp_path / "mol/.git").exists()
+    assert logs[0].startswith("mol: cloning") and logs[1].startswith("mol: ../mol is detached @ ")
+    assert not list(tmp_path.glob(".mol.*"))
