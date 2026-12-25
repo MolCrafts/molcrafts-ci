@@ -42,7 +42,8 @@ Only successful results with matching source, dependency artifacts, tools,
 platform, environment and configuration are reused. Unknown paths invalidate
 all gates. OS locks protect shared build artifacts: runs in different worktrees,
 or in one checkout with their own `CARGO_TARGET_DIR` and
-`UV_PROJECT_ENVIRONMENT`, work side by side, and equal gates run once. Full
+`UV_PROJECT_ENVIRONMENT`, work side by side, and a gate they share runs once:
+where a build happens is no part of its key. Full
 verification and GitHub ignore success receipts. One tested wheel supplies typing, conformance,
 documentation and package checks. Python dependencies share `molpy/uv.lock`.
 
