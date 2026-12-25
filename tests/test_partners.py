@@ -63,7 +63,39 @@ class ResolutionTests(unittest.TestCase):
         ):
             partners.pin_ci("v1.2.3")
 
-    def test_pin_ci_requires_a_release(self):
+    def test_pin_ci_takes_a_commit_and_refreshes_only_an_existing_lock(self):
+        import tempfile
+
+        source = (
+            'molcrafts-ci = { git = "https://github.com/MolCrafts/molcrafts-ci", rev = "%s" }\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifests = [root / name / "pyproject.toml" for name in ("locked", "unlocked")]
+            for manifest in manifests:
+                manifest.parent.mkdir()
+                manifest.write_text("[tool.uv.sources]\n" + source % ("b" * 40))
+            (root / "locked/uv.lock").write_text("version = 1\n")
+            with (
+                patch.object(partners, "ROOT", root),
+                patch.object(partners, "PINS", root / "partners.env"),
+                patch.object(partners, "tracked", return_value=manifests),
+                patch.object(partners, "published", return_value=True),
+                patch.object(partners, "ls_remote", return_value=SHA),
+                patch.object(partners.subprocess, "run") as run,
+            ):
+                for version in (SHA, "dev"):  # the second finds every pin current
+                    self.assertEqual(partners.pin_ci(version), 0)
+            for manifest in manifests:
+                self.assertIn(source % SHA, manifest.read_text())
+            locked = ["uv", "--directory", str(root / "locked"), "lock"]
+            self.assertEqual([call.args[0] for call in run.call_args_list], [locked, locked])
+
+    def test_pin_ci_refuses_an_unpublished_commit(self):
+        with patch.object(partners, "published", return_value=False), self.assertRaises(SystemExit):
+            partners.pin_ci(SHA)
+
+    def test_pin_ci_refuses_other_branches(self):
         with patch.object(partners, "ls_remote") as lookup, self.assertRaises(SystemExit):
             partners.pin_ci("master")
         lookup.assert_not_called()

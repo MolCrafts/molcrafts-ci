@@ -15,11 +15,13 @@ From a consumer checkout, use the new CLI after v0.3.0 is published.
 ```bash
 molci partners pin-ci latest    # select the highest stable vX.Y.Z tag once
 molci partners pin-ci v0.3.0    # or select an exact published version
+molci partners pin-ci dev       # or the commit dev ends at now (a full commit works too)
 git diff
 ```
 
 The command updates shared workflow calls, composite actions, hooks,
-`CI_REF` and existing uv sources together. Review and commit the diff.
+`CI_REF`, existing uv sources and their `uv.lock` together. Review and commit
+the diff; never edit one of these pins by hand.
 An exact version stays in the files. Older commit pins still work while
 repositories migrate. Keep source commits in build records and lockfiles
 so every test result can be traced back to the code that ran.
