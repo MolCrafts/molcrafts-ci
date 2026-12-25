@@ -87,4 +87,5 @@ def _row(config: Config, check: Check, os_name: str, python: str, *, dashboard: 
         "record": check.dashboard or "",
         "setup": check.setup or "",
         "timeout": check.timeout,
+        "cache": "\n".join(check.cache),
     }

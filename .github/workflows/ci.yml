@@ -97,6 +97,13 @@ jobs:
           cache: ${{ hashFiles(matrix.node-lockfile) != '' && 'npm' || '' }}
           cache-dependency-path: ${{ matrix.node-lockfile }}
 
+      - if: matrix.cache != ''
+        uses: actions/cache@v5.1.0
+        with:
+          path: ${{ matrix.cache }}
+          key: ${{ matrix.check }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ${{ matrix.check }}-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Setup
         if: matrix.setup != ''
         env:

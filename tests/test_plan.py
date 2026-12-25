@@ -21,6 +21,7 @@ CONFIG = parse(
                 "dashboard": "tests",
                 "setup": "scripts/setup.sh",
                 "timeout": 45,
+                "cache": ["build/ccache", "build/x"],
             },
             "conformance": {"run": "pytest", "junit": "c.xml", "dashboard": "conformance"},
             "site": {"run": "npm test", "node": "site/.nvmrc", "paths": ["site/*"]},
@@ -55,6 +56,7 @@ def test_master_and_tags_run_every_leg(event: Event) -> None:
     assert rows[2]["runs-on"] == "macos-latest"
     assert (rows[1]["setup"], rows[1]["timeout"]) == ("scripts/setup.sh", 45)
     assert (rows[0]["setup"], rows[0]["timeout"]) == ("", 30)
+    assert (rows[0]["cache"], rows[1]["cache"]) == ("", "build/ccache\nbuild/x")
 
 
 def test_a_pull_request_gets_the_push_checks_on_linux() -> None:
