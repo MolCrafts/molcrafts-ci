@@ -40,8 +40,10 @@ Commands: `molci check`, `molci verify`, `molci verify --full`, `molci run GATE`
 and `molci explain GATE`. Every applicable native gate is required before push.
 Only successful results with matching source, dependency artifacts, tools,
 platform, environment and configuration are reused. Unknown paths invalidate
-all gates. OS locks protect shared build artifacts. Full verification and
-GitHub ignore success receipts. One tested wheel supplies typing, conformance,
+all gates. OS locks protect shared build artifacts: runs in different worktrees,
+or in one checkout with their own `CARGO_TARGET_DIR` and
+`UV_PROJECT_ENVIRONMENT`, work side by side, and equal gates run once. Full
+verification and GitHub ignore success receipts. One tested wheel supplies typing, conformance,
 documentation and package checks. Python dependencies share `molpy/uv.lock`.
 
 `MOLCRAFTS_HOOK_RUNNER` must finish validation synchronously on the exact

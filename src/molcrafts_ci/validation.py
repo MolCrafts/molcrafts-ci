@@ -21,7 +21,7 @@ import sys
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import yaml
@@ -123,7 +123,7 @@ def git(root: Path, *args: str) -> str:
 
 @contextmanager
 def exclusive(path: Path):
-    """OS locks release on interruption; the same lock protects wheel/venv writes."""
+    """An OS lock: it releases on interruption."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as stream:
         if os.name == "nt":
@@ -424,6 +424,14 @@ class Runner:
         except (OSError, ValueError):
             return None
 
+    def workspace_lock(self) -> Path:
+        """What a run writes besides its artifacts: the checkout, the Cargo target
+        directory and the Python environment. Runs that share none of it, such as
+        those of two worktrees, work side by side; equal gates still meet at the
+        lock of their key, which covers the artifacts and the receipt."""
+        places = [self.env.get(name) for name in ("CARGO_TARGET_DIR", "UV_PROJECT_ENVIRONMENT")]
+        return self.cache / "locks" / f"workspace-{digest([str(self.root), *places])}.lock"
+
     def execute(
         self,
         gates: list[dict],
@@ -438,7 +446,8 @@ class Runner:
             f"Profile: {self.config['name']}",
             flush=True,
         )
-        with exclusive(self.cache / "execution.lock"):
+        with ExitStack() as held:
+            held.enter_context(exclusive(self.workspace_lock()))
             # Re-read after locking: another process may have changed source/artifacts.
             if contents(self.root) != self.files:
                 raise ValueError("source changed while waiting for validation lock; retry")
@@ -450,6 +459,11 @@ class Runner:
                     raise ValueError(f"UNSUPPORTED PLATFORM {self.platform}: required gate {name}")
                 key = self.key(gate)
                 self.keys[name] = key
+                if not explain:
+                    # The same gate of one checkout may write into its tree; an equal
+                    # key anywhere writes the same artifacts and receipt.
+                    for lock in (digest([str(self.root), name]), key):
+                        held.enter_context(exclusive(self.cache / "locks" / f"gate-{lock}.lock"))
                 record = None
                 if not full and not gate.get("always") and gate.get("inputs"):
                     record = self.cached_receipt(key, gate)
