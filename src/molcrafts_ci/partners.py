@@ -28,8 +28,10 @@ once, fetch that exact commit, and verify the checkout before building.
                                   <root>/<SELF> as the working directory and
                                   $PARTNERS_SOURCE naming this checkout (to
                                   copy a result back, e.g. a relocked file).
-    partners.py pin-ci VERSION       update CI_REF and every shared Action/workflow
-                                  together, after that CI commit is published.
+    partners.py pin-ci VERSION       update CI_REF, every shared Action/workflow, the
+                                  uv sources and their locks together, after that
+                                  CI commit is published. VERSION is a release,
+                                  latest, dev or a full commit.
 
 ``run`` keeps its layout in ~/.cache/molcrafts/partners by default, or
 $MOLCRAFTS_PARTNER_CACHE. A cross-platform file lock protects concurrent
@@ -220,10 +222,36 @@ def tracked(basename: str) -> list[Path]:
     ]
 
 
+def published(where: str, commit: str) -> bool:
+    """WHERE serves COMMIT, whether or not a branch or tag still ends there."""
+    with tempfile.TemporaryDirectory() as tmp:
+        git("init", "--quiet", "--bare", tmp, quiet=True)
+        got = git(
+            "fetch",
+            "--quiet",
+            "--depth=1",
+            "--filter=tree:0",
+            where,
+            commit,
+            cwd=Path(tmp),
+            quiet=True,
+        )
+    return got.returncode == 0
+
+
 def pin_ci(version: str) -> int:
-    """Resolve latest once and keep hooks, workflows and package sources in sync."""
+    """Resolve VERSION once and keep hooks, workflows, package sources and locks in sync.
+
+    VERSION is a release, `latest`, a full commit, or `dev` for the commit its
+    branch ends at now.
+    """
     remote = url("MolCrafts/molcrafts-ci")
-    if version == "latest":
+    if version == "dev":
+        version = ls_remote(remote, "refs/heads/dev") or die("molcrafts-ci has no dev branch")
+    elif SHA.fullmatch(version):
+        if not published(remote, version):
+            die(f"molcrafts-ci@{version} is not published; push the commit first")
+    elif version == "latest":
         tags = git("ls-remote", "--tags", "--refs", remote, "refs/tags/v*", quiet=True)
         if tags.returncode:
             die(f"cannot list {remote}: {tags.stderr.strip()}")
@@ -236,10 +264,10 @@ def pin_ci(version: str) -> int:
         if not version:
             die("no stable molcrafts-ci release tags found")
     elif not CI_VERSION.fullmatch(version):
-        die("pin-ci expects vMAJOR.MINOR.PATCH or latest")
+        die("pin-ci expects vMAJOR.MINOR.PATCH, latest, dev or a full commit")
     elif not ls_remote(remote, f"refs/tags/{version}"):
         die(f"molcrafts-ci@{version} is not published; publish the infrastructure first")
-    if tuple(map(int, version[1:].split("."))) < (0, 3, 0):
+    if CI_VERSION.fullmatch(version) and tuple(map(int, version[1:].split("."))) < (0, 3, 0):
         die(f"{version} predates versioned CI references; publish v0.3.0 or newer first")
     print(f"molcrafts-ci {version}")
     paths = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
@@ -282,10 +310,16 @@ def pin_ci(version: str) -> int:
             )
             if after != before:
                 manifest.write_text(after, encoding="utf-8")
+                print(manifest.relative_to(ROOT))
+            # uv rewrites only what the new source changes; nothing when it is current.
+            lock = manifest.parent / "uv.lock"
+            if lock.is_file():
+                before = lock.read_text(encoding="utf-8")
                 subprocess.run(
                     ["uv", "--directory", str(manifest.parent), "lock"], env=ENV, check=True
                 )
-                print(manifest.relative_to(ROOT))
+                if lock.read_text(encoding="utf-8") != before:
+                    print(lock.relative_to(ROOT))
     return 0
 
 

@@ -21,7 +21,8 @@ from pathlib import Path
 
 from molcrafts_ci.config import Nightly
 
-CI_WORKFLOW = "ci"
+# A repository names its workflow `test`; molcrafts-ci runs the shared `ci` itself.
+CI_WORKFLOWS = ("test", "ci")
 
 
 def ci_runs(repository: str, sha: str, token: str) -> list[dict]:
@@ -35,7 +36,7 @@ def ci_runs(repository: str, sha: str, token: str) -> list[dict]:
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         runs = json.load(response)["workflow_runs"]
-    return [r for r in runs if r["name"] == CI_WORKFLOW]
+    return [r for r in runs if r["name"] in CI_WORKFLOWS]
 
 
 def wait_for_ci(

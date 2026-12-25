@@ -1,6 +1,6 @@
 """`molci`: run a repository's checks, and build, validate and ingest snapshots.
 
-`check`, `partners`, `plan`, `rust`, `release-ready` and `nightly` talk to
+`check`, `push`, `partners`, `plan`, `rust`, `release-ready` and `nightly` talk to
 a person; `validate-snapshot`, `ingest` and `snapshot` print
 one JSON object per line, for actions/submit.
 """
@@ -160,14 +160,19 @@ def _cmd_report(args: argparse.Namespace) -> int:
 def _cmd_check(args: argparse.Namespace) -> int:
     root = Path(args.root)
     config = ci_config.load(root)
-    checks = run.select(config, args.name, args.stage)
+    checks = run.select(config, args.name)
     return run.run_checks(root, config, checks, python=args.python or None)
 
 
 def _cmd_plan(args: argparse.Namespace) -> int:
     config = ci_config.load(Path(args.root))
-    stages = ("release",) if args.release else ("pre-commit", "pre-push")
-    rows = plan.legs(config, _github_event(), stages=stages)
+    env = os.environ
+    event = plan.Event(
+        name=env.get("GITHUB_EVENT_NAME", ""),
+        ref=env.get("GITHUB_REF", ""),
+        upstream=env.get("GITHUB_REPOSITORY_OWNER", "") == "MolCrafts",
+    )
+    rows = plan.legs(config, event, release=args.release)
     # macOS and Windows jobs start only after the Linux ones passed.
     linux = [row for row in rows if row["runs-on"].startswith("ubuntu")]
     print(f"checks={json.dumps(linux)}")
@@ -175,23 +180,6 @@ def _cmd_plan(args: argparse.Namespace) -> int:
     for row in rows:
         print(f"  {row['name']} on {row['runs-on']}", file=sys.stderr)
     return 0
-
-
-def _github_event() -> plan.Event:
-    env = os.environ
-    pr_head = ""
-    event_path = env.get("GITHUB_EVENT_PATH")
-    if event_path and Path(event_path).is_file():
-        payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
-        head = (payload.get("pull_request") or {}).get("head") or {}
-        pr_head = ((head.get("repo") or {}).get("full_name")) or ""
-    return plan.Event(
-        owner=env.get("GITHUB_REPOSITORY_OWNER", ""),
-        repository=env.get("GITHUB_REPOSITORY", ""),
-        name=env.get("GITHUB_EVENT_NAME", ""),
-        ref=env.get("GITHUB_REF", ""),
-        pr_head=pr_head,
-    )
 
 
 def _cmd_partners(args: argparse.Namespace) -> int:
@@ -270,11 +258,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="molci")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_pu = sub.add_parser("push", help="Pre-push hook: the push checks whose files changed")
+    p_pu.add_argument("--root", default=".")
+    p_pu.set_defaults(func=lambda a: run.push(Path(a.root), ci_config.load(Path(a.root))))
+
     sub.add_parser("roadmap", help="Find, add and mark capability rows, and draw the roadmap")
 
     p_ck = sub.add_parser("check", help="Run checks from .github/ci.toml")
     p_ck.add_argument("name", nargs="*", help="Checks to run (default: all but release)")
-    p_ck.add_argument("--stage", choices=ci_config.STAGES, help="Run every check of a stage")
     p_ck.add_argument("--python", help="Python for uv to use (sets UV_PYTHON)")
     p_ck.add_argument("--root", default=".", help="Repository root (default: .)")
     p_ck.set_defaults(func=_cmd_check)

@@ -26,16 +26,12 @@ so every test result can be traced back to the code that ran.
 
 ## Which checks run?
 
-For the reusable `ci.yml` workflow, `.github/ci.toml` defines the checks.
+A commit checks its own files, a push runs the checks it affects, and master
+runs everything on every platform. `.github/ci.toml` lists the checks.
+See [the guide](docs/ci.md).
 
-| Event | Checks |
-| --- | --- |
-| MolCrafts feature push | First leg of each pre-commit check. If none exist, first leg of each check. |
-| Pull request to MolCrafts, integration push, manual run | Full matrix |
-| Fork push | Full matrix, reused for pull requests within that fork |
-
-Repositories using `CI_PROFILE` select their own platform lanes through
-`context.yml`. Release verification still requires the exact tested source.
+Repositories that still set `CI_PROFILE` or call `context.yml` use the older
+scheme in [local-first.md](docs/local-first.md) until they are moved over.
 
 ## Roadmap
 

@@ -13,7 +13,12 @@
 
     [check.test]
     run = "uv run pytest"                  # a command, or a list of commands
-    stage = "pre-push"                     # pre-commit | pre-push | release
+    stage = "push"                         # push: the pre-push hook and master;
+                                           # master: only there; release: a tag
+    paths = ["src/*", "tests/*"]           # push: skip unless one of these changed
+                                           # (`*` also crosses folders; default: any)
+    setup = "scripts/ci-setup.sh"          # GitHub only, before `run`
+    timeout = 30                           # GitHub only: minutes
     os = ["linux", "macos", "windows"]     # default: linux
     junit = ".ci-out/junit.xml"            # optional: summarised in the run
     cargo-test = ".ci-out/cargo-test.log"  # optional, instead of junit
@@ -22,8 +27,7 @@
                                            # record (and coverage as `coverage`)
 
     [dashboard]                            # where `dashboard` checks publish
-    project = "molpy"
-    branch = "dev"                         # pushes to this branch are history
+    project = "molpy"                      # every push to master is history
 
     [nightly]                              # optional: `molci nightly`
     package = "molcrafts-molpy-nightly"
@@ -43,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 CONFIG_PATH = Path(".github") / "ci.toml"
-STAGES = ("pre-commit", "pre-push", "release")
+STAGES = ("push", "master", "release")
 OSES = {"linux": "ubuntu-latest", "macos": "macos-latest", "windows": "windows-latest"}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 PARTNER = re.compile(r"(?P<repository>[\w.-]+/[\w.-]+)@(?P<ref>[\w./-]+)")
@@ -55,7 +59,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class Partner:
-    """A repository checked out next to this one, as `../<name>`, at a branch or tag."""
+    """A repository checked out next to this one, as `../<name>`, at a branch, tag or commit."""
 
     name: str
     repository: str
@@ -70,7 +74,10 @@ class Partner:
 class Check:
     name: str
     run: tuple[str, ...]
-    stage: str = "pre-push"
+    stage: str = "push"
+    paths: tuple[str, ...] = ()
+    setup: str | None = None
+    timeout: int = 30
     os: tuple[str, ...] = ("linux",)
     python: tuple[str, ...] = ()
     node: str | None = None
@@ -84,7 +91,6 @@ class Check:
 @dataclass(frozen=True)
 class Dashboard:
     project: str
-    branch: str = "master"
 
 
 @dataclass(frozen=True)
@@ -211,7 +217,7 @@ class _Reader:
             raise self.fail(key, "a partner name is lower case, digits and dashes")
         match = PARTNER.fullmatch(spec) if isinstance(spec, str) else None
         if not match:
-            raise self.fail(key, 'must read "<owner>/<repository>@<branch or tag>"')
+            raise self.fail(key, 'must read "<owner>/<repository>@<branch, tag or commit>"')
         return Partner(name=name, repository=match["repository"], ref=match["ref"])
 
     def check(self, name: str, spec: Any, defaults: dict[str, Any]) -> Check:
@@ -222,7 +228,7 @@ class _Reader:
             spec,
             key,
             {"run", "stage", "os", "python", "node", "rust", "junit", "cargo-test", "coverage"}
-            | {"dashboard"},
+            | {"dashboard", "paths", "setup", "timeout"},
         )
         run = spec.get("run")
         commands = [run] if isinstance(run, str) else run
@@ -232,9 +238,17 @@ class _Reader:
             or not all(isinstance(c, str) and c.strip() for c in commands)
         ):
             raise self.fail(f"{key}.run", "must be a command or a list of commands")
-        stage = spec.get("stage", "pre-push")
+        stage = spec.get("stage", "push")
         if stage not in STAGES:
             raise self.fail(f"{key}.stage", f"must be one of {', '.join(STAGES)}")
+        paths = spec.get("paths", [])
+        if not isinstance(paths, list) or not all(isinstance(p, str) and p for p in paths):
+            raise self.fail(f"{key}.paths", 'must be a list of patterns, e.g. ["src/*"]')
+        if paths and stage != "push":
+            raise self.fail(f"{key}.paths", "only a push check is chosen by what changed")
+        timeout = spec.get("timeout", 30)
+        if type(timeout) is not int or timeout < 1:
+            raise self.fail(f"{key}.timeout", "must be a number of minutes")
         oses = spec.get("os", ["linux"])
         oses = [oses] if isinstance(oses, str) else oses
         if not isinstance(oses, list) or not oses or any(o not in OSES for o in oses):
@@ -252,6 +266,9 @@ class _Reader:
             name=name,
             run=tuple(commands),
             stage=stage,
+            paths=tuple(paths),
+            setup=self.optional_str(spec.get("setup"), f"{key}.setup"),
+            timeout=timeout,
             os=tuple(dict.fromkeys(oses)),
             python=python,
             node=self.optional_str(spec.get("node"), f"{key}.node") or defaults["node"],
@@ -268,7 +285,7 @@ class _Reader:
             if publishers:
                 raise self.fail(f"check.{publishers[0].name}.dashboard", "needs a [dashboard]")
             return None
-        self.keys(spec, "dashboard", {"project", "branch"})
+        self.keys(spec, "dashboard", {"project"})
         project = self.optional_str(spec.get("project"), "dashboard.project")
         if project is None:
             raise self.fail("dashboard.project", "is required")
@@ -279,8 +296,7 @@ class _Reader:
         repeated = sorted({r for r in records if records.count(r) > 1})
         if repeated:
             raise self.fail("dashboard", f"two checks publish the record {repeated[0]!r}")
-        branch = self.optional_str(spec.get("branch"), "dashboard.branch") or "master"
-        return Dashboard(project=project, branch=branch)
+        return Dashboard(project=project)
 
     def nightly(self, spec: Any) -> Nightly | None:
         if spec is None:

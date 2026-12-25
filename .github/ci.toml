@@ -1,29 +1,30 @@
-# What molcrafts-ci checks. The same commands run in the git hooks
-# (`molci check --stage pre-commit|pre-push`) and in .github/workflows/ci.yml,
-# the workflow every MolCrafts repository runs.
+# What molcrafts-ci checks (docs/ci.md). `molci push` runs the push checks in the
+# pre-push hook; .github/workflows/ci.yml runs everything on master.
 
 [tools]
 python = "3.12"
 
-[check.lint]
-stage = "pre-commit"
+[check.repo]
 run = [
   "uv lock --check",
   "uv export --locked --no-dev --no-hashes --no-emit-project --no-header --no-annotate | diff - requirements-runtime.txt",
-  "uv run --locked --extra dev ruff check src tests scripts actions",
-  "uv run --locked --extra dev ruff format --check src tests scripts actions",
   "uv run --locked --extra dev python scripts/check_repo.py",
 ]
 
 [check.actions]
-stage = "pre-commit"
+paths = ["actions/*", ".github/workflows/*"]
 run = [
   "uv run --locked --extra dev check-jsonschema --builtin-schema vendor.github-actions actions/*/action.yml",
   "uv run --locked --extra dev check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/*.yml",
   "uv run --locked --extra dev python scripts/actionlint.py -color",
 ]
 
+[check.lint]
+stage = "master"  # the commit hooks check the files of each commit
+run = "uvx pre-commit run --all-files --show-diff-on-failure"
+
 [check.test]
+paths = ["src/*", "tests/*", "actions/*", "profiles/*", ".github/*", "scripts/*", "pyproject.toml", "uv.lock"]
 python = ["3.12", "3.13"]
 run = "uv run --locked --extra dev pytest -q --junitxml=.ci-out/junit.xml --cov=molcrafts_ci --cov-branch --cov-report=json:.ci-out/coverage.json"
 junit = ".ci-out/junit.xml"
@@ -31,6 +32,7 @@ coverage = ".ci-out/coverage.json"
 dashboard = "tests"
 
 [check.site]
+paths = ["site/*"]
 node = "site/.nvmrc"
 run = [
   "npm --prefix site ci",
@@ -44,6 +46,7 @@ run = [
 ]
 
 [check.browser]
+stage = "master"
 node = "site/.nvmrc"
 # Hosted runners provide the native libraries. Playwright validates them at
 # launch and reports missing dependencies; do not reinstall optional OS fonts.
@@ -56,4 +59,3 @@ run = [
 # Pushes to master publish this repository's own tests and coverage.
 [dashboard]
 project = "molcrafts-ci"
-branch = "master"

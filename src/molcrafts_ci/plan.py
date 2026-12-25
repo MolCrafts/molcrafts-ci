@@ -1,16 +1,14 @@
-"""Which jobs a CI run starts, from `.github/ci.toml` and where the run happens.
+"""Which jobs a CI run starts, from `.github/ci.toml` and the event.
 
-The rules, in full:
-
-- A pull request inside a fork is skipped: the push to that fork already ran
-  every check.
-- A push to a feature branch of MolCrafts runs the first leg of pre-commit
-  checks, falling back to one leg per check if none exist. Every other run (dev, master, tags, pull
-  requests, forks, dispatches) runs every leg.
+- A push to master, or a tag, runs every check on every OS. It is the final test
+  of what the pre-push hooks let through.
+- A pull request that reaches this point is from a fork or Dependabot (ci.yml
+  skips the others). Its push checks run on Linux, all of them.
+- A manual run is every check on Linux.
 - Each OS runs the first Python of a check; any further Python runs on the
   first OS only.
-- A push to the `[dashboard]` branch on MolCrafts publishes what each check
-  with a `dashboard` record measured, from its first leg.
+- On MolCrafts, a push to master publishes what each check with a `dashboard`
+  record measured, from its first leg.
 """
 
 from __future__ import annotations
@@ -21,52 +19,36 @@ from typing import Any
 
 from molcrafts_ci.config import OSES, Check, Config
 
-UPSTREAM_OWNER = "MolCrafts"
-INTEGRATION_BRANCHES = ("refs/heads/dev", "refs/heads/master", "refs/heads/main")
-
 
 @dataclass(frozen=True)
 class Event:
     """The facts about a run that decide its jobs (GitHub's `github` context)."""
 
-    owner: str
-    repository: str
     name: str
     ref: str
-    pr_head: str = ""
+    upstream: bool = True  # in MolCrafts, not in a fork
 
     @property
-    def upstream(self) -> bool:
-        return self.owner == UPSTREAM_OWNER
-
-    @property
-    def fork_pull_request(self) -> bool:
-        return self.name == "pull_request" and self.pr_head == self.repository and not self.upstream
-
-    @property
-    def feature_push(self) -> bool:
-        integration = self.ref in INTEGRATION_BRANCHES or self.ref.startswith("refs/tags/")
-        return self.upstream and self.name == "push" and not integration
+    def final(self) -> bool:
+        return self.name == "push" and (
+            self.ref == "refs/heads/master" or self.ref.startswith("refs/tags/")
+        )
 
 
-def legs(config: Config, event: Event, *, stages: tuple[str, ...]) -> list[dict[str, Any]]:
-    """The matrix rows for the `check` job: one per check, OS and Python."""
-    if event.fork_pull_request:
-        return []
+def legs(config: Config, event: Event, *, release: bool = False) -> list[dict[str, Any]]:
+    """The matrix rows: one per check, OS and Python."""
+    stages = ("push",) if event.name == "pull_request" else ("push", "master")
+    if release:
+        stages = ("release",)
+    publishing = bool(config.dashboard and event.upstream and event.ref == "refs/heads/master")
+    publishing = publishing and event.name == "push"
     rows: list[dict[str, Any]] = []
-    publishing = _publishing(config, event)
-    if (
-        event.feature_push
-        and "pre-commit" in stages
-        and any(check.stage == "pre-commit" for check in config.checks)
-    ):
-        stages = ("pre-commit",)
     for check in config.checks:
         if check.stage not in stages:
             continue
         expanded = _expand(check)
-        if event.feature_push:
-            expanded = expanded[:1]
+        if not (event.final or release):
+            expanded = [leg for leg in expanded if leg[0] == "linux"]
         for i, (os_name, python) in enumerate(expanded):
             rows.append(_row(config, check, os_name, python, dashboard=publishing and i == 0))
     return rows
@@ -76,16 +58,6 @@ def _expand(check: Check) -> list[tuple[str, str]]:
     pythons = check.python or ("",)
     first, *rest = pythons
     return [(os_name, first) for os_name in check.os] + [(check.os[0], p) for p in rest]
-
-
-def _publishing(config: Config, event: Event) -> bool:
-    dashboard = config.dashboard
-    return (
-        dashboard is not None
-        and event.upstream
-        and event.name == "push"
-        and event.ref == f"refs/heads/{dashboard.branch}"
-    )
 
 
 def _row(config: Config, check: Check, os_name: str, python: str, *, dashboard: bool) -> dict:
@@ -113,4 +85,6 @@ def _row(config: Config, check: Check, os_name: str, python: str, *, dashboard: 
         "coverage": check.coverage or "",
         "dashboard": config.dashboard.project if dashboard and check.dashboard else "",
         "record": check.dashboard or "",
+        "setup": check.setup or "",
+        "timeout": check.timeout,
     }
