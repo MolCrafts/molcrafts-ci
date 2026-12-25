@@ -4,7 +4,7 @@ name: python-nightly
 #
 #   jobs:
 #     build:
-#       uses: MolCrafts/molcrafts-ci/.github/workflows/python-nightly.yml@v0.3.0
+#       uses: MolCrafts/molcrafts-ci/.github/workflows/python-nightly.yml@v1
 #
 # Checks out `branch` (dev by default), renames the package and its partner
 # dependencies to their nightly names (the [nightly] table of .github/ci.toml),

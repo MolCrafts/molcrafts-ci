@@ -24,7 +24,7 @@ stage = "master"  # the commit hooks check the files of each commit
 run = "uvx pre-commit run --all-files --show-diff-on-failure"
 
 [check.test]
-paths = ["src/*", "tests/*", "actions/*", "profiles/*", ".github/*", "scripts/*", "pyproject.toml", "uv.lock"]
+paths = ["src/*", "tests/*", "actions/*", ".github/*", "scripts/*", "pyproject.toml", "uv.lock"]
 python = ["3.12", "3.13"]
 run = "uv run --locked --extra dev pytest -q --junitxml=.ci-out/junit.xml --cov=molcrafts_ci --cov-branch --cov-report=json:.ci-out/coverage.json"
 junit = ".ci-out/junit.xml"

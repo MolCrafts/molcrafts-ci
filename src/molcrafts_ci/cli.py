@@ -160,7 +160,10 @@ def _cmd_report(args: argparse.Namespace) -> int:
 def _cmd_check(args: argparse.Namespace) -> int:
     root = Path(args.root)
     config = ci_config.load(root)
-    checks = run.select(config, args.name)
+    if args.release:
+        checks = [check for check in config.checks if check.stage == "release"]
+    else:
+        checks = run.select(config, args.name)
     return run.run_checks(root, config, checks, python=args.python or None)
 
 
@@ -239,22 +242,6 @@ def main(argv: list[str] | None = None) -> int:
         from molcrafts_ci import roadmap
 
         return roadmap.main(argv[1:])
-    # Repositories with a named profile use the shared gate runner.
-    from molcrafts_ci import validation
-
-    root = Path(argv[argv.index("--root") + 1]) if "--root" in argv else Path.cwd()
-    pin_file = root / ".github/partners.env"
-    has_profile = pin_file.is_file() and "CI_PROFILE=" in pin_file.read_text("utf-8")
-    if (has_profile and argv[:1] == ["partners"]) or argv[:2] == ["partners", "pin-ci"]:
-        os.environ["MOLCRAFTS_PARTNERS_ROOT"] = str(root.resolve())
-        from molcrafts_ci import partners
-
-        return partners.main(argv[1:])
-    if argv and (
-        argv[0] in ("doctor", "verify", "run", "explain", "hook", "platform")
-        or (argv[0] in ("check", "--help", "-h") and has_profile)
-    ):
-        return validation.main(argv)
     parser = argparse.ArgumentParser(prog="molci")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -266,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_ck = sub.add_parser("check", help="Run checks from .github/ci.toml")
     p_ck.add_argument("name", nargs="*", help="Checks to run (default: all but release)")
+    p_ck.add_argument("--release", action="store_true", help="Run the release-stage checks")
     p_ck.add_argument("--python", help="Python for uv to use (sets UV_PYTHON)")
     p_ck.add_argument("--root", default=".", help="Repository root (default: .)")
     p_ck.set_defaults(func=_cmd_check)

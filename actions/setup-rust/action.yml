@@ -2,7 +2,7 @@ name: setup-rust
 description: >
   Install the toolchain a rust-toolchain.toml pins (with extra targets or
   components), and cache the build when a cache key is given. Shared by every
-  MolCrafts repository as MolCrafts/molcrafts-ci/actions/setup-rust@v0.3.0.
+  MolCrafts repository as MolCrafts/molcrafts-ci/actions/setup-rust@v1.
 inputs:
   toolchain-dir:
     description: Directory whose rust-toolchain.toml pins the compiler
