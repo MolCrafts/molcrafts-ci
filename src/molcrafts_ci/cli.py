@@ -244,6 +244,10 @@ def _cmd_nightly(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["roadmap"]:
+        from molcrafts_ci import roadmap
+
+        return roadmap.main(argv[1:])
     # Repositories with a named profile use the shared gate runner.
     from molcrafts_ci import validation
 
@@ -262,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
         return validation.main(argv)
     parser = argparse.ArgumentParser(prog="molci")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("roadmap", help="Find, add and mark capability rows, and draw the roadmap")
 
     p_ck = sub.add_parser("check", help="Run checks from .github/ci.toml")
     p_ck.add_argument("name", nargs="*", help="Checks to run (default: all but release)")

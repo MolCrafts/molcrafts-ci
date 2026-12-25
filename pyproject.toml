@@ -59,6 +59,9 @@ src = ["src"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+"src/molcrafts_ci/roadmap.py" = ["E501"] # SVG and HTML templates
+
 [tool.hatch.build.targets.wheel.force-include]
 "profiles" = "molcrafts_ci/assets/profiles"
 "actions" = "molcrafts_ci/assets/actions"
