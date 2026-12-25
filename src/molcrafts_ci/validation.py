@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import platform
+import random
 import re
 import shlex
 import shutil
@@ -21,7 +22,7 @@ import sys
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack
 from pathlib import Path
 
 import yaml
@@ -121,28 +122,60 @@ def git(root: Path, *args: str) -> str:
     ).stdout.strip("\n")
 
 
-@contextmanager
-def exclusive(path: Path):
-    """OS locks release on interruption; the same lock protects wheel/venv writes."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as stream:
-        if os.name == "nt":
-            import msvcrt
+class Lock:
+    """An OS lock on a file, released on interruption. Windows has no shared mode:
+    there a shared lock is an exclusive one."""
 
-            stream.write(b"\0")
-            stream.flush()
-            stream.seek(0)
-            while True:
-                try:
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    time.sleep(0.1)
-        else:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.stream = path.open("a+b")
+        self.locked = False
+
+    def __enter__(self) -> Lock:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.stream.close()
+
+    def exclusive(self) -> None:
+        self._take(shared=False)
+
+    def shared(self) -> None:
+        self._take(shared=True)
+
+    def try_exclusive(self) -> bool:
+        """Take it exclusively if no other run holds it; if one does, let go."""
+        if os.name == "nt":
+            self.exclusive()
+            return True
+        import fcntl
+
+        try:
+            fcntl.flock(self.stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fcntl.flock(self.stream, fcntl.LOCK_UN)
+            return False
+        return True
+
+    def _take(self, shared: bool) -> None:
+        if os.name != "nt":
             import fcntl
 
-            fcntl.flock(stream, fcntl.LOCK_EX)
-        yield
+            fcntl.flock(self.stream, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            return
+        import msvcrt
+
+        if self.locked:
+            return
+        self.stream.write(b"\0")
+        self.stream.flush()
+        while not self.locked:
+            self.stream.seek(0)
+            try:
+                msvcrt.locking(self.stream.fileno(), msvcrt.LK_NBLCK, 1)
+                self.locked = True
+            except OSError:
+                time.sleep(0.1)
 
 
 def digest(value) -> str:
@@ -215,6 +248,10 @@ def push_commit(root: Path, refs: str) -> str:
     if git(root, "status", "--porcelain", "--untracked-files=normal"):
         raise ValueError("uncommitted source changes: commit/stash them before pushing")
     return head
+
+
+# Where a run builds, not what it checks: no part of a gate's key.
+PLACES = ("CARGO_TARGET_DIR", "UV_PROJECT_ENVIRONMENT")
 
 
 class Runner:
@@ -350,7 +387,8 @@ class Runner:
         execution = {
             k: v
             for k, v in self.env.items()
-            if (
+            if k not in PLACES
+            and (
                 k.startswith(
                     ("CARGO_", "RUST", "UV_", "PYTHON", "CC", "CXX", "CMAKE_", "MOLCRAFTS_", "ATV_")
                 )
@@ -424,6 +462,26 @@ class Runner:
         except (OSError, ValueError):
             return None
 
+    def lock(self, kind: str, *of: str | None) -> Lock:
+        return Lock(self.cache / "locks" / f"{kind}-{digest(of)}.lock")
+
+    def reuse(self, key: str, gate: dict, lock: Lock) -> dict | None:
+        """The receipt of a matching success. With one the lock is shared, so that
+        its artifacts stay; without one it is exclusive, to run the gate."""
+        while True:
+            lock.shared()  # waits for a run of the same key and takes its result
+            receipt = self.cached_receipt(key, gate)
+            if receipt is not None:
+                return receipt
+            # Never wait for exclusive use: another run that finds nothing either may
+            # get it first, and then keeps the lock shared until its last gate ends.
+            if lock.try_exclusive():
+                receipt = self.cached_receipt(key, gate)
+                if receipt is not None:
+                    lock.shared()
+                return receipt
+            time.sleep(random.uniform(0.01, 0.1))
+
     def execute(
         self,
         gates: list[dict],
@@ -438,7 +496,12 @@ class Runner:
             f"Profile: {self.config['name']}",
             flush=True,
         )
-        with exclusive(self.cache / "execution.lock"):
+        with ExitStack() as held:
+            # What a run writes besides artifacts: the checkout, the Cargo target
+            # directory and the Python environment. Runs that share none of it, such
+            # as those of two worktrees, work side by side.
+            places = [self.env.get(name) for name in PLACES]
+            held.enter_context(self.lock("workspace", str(self.root), *places)).exclusive()
             # Re-read after locking: another process may have changed source/artifacts.
             if contents(self.root) != self.files:
                 raise ValueError("source changed while waiting for validation lock; retry")
@@ -450,9 +513,17 @@ class Runner:
                     raise ValueError(f"UNSUPPORTED PLATFORM {self.platform}: required gate {name}")
                 key = self.key(gate)
                 self.keys[name] = key
+                reusable = not full and not gate.get("always") and bool(gate.get("inputs"))
                 record = None
-                if not full and not gate.get("always") and gate.get("inputs"):
-                    record = self.cached_receipt(key, gate)
+                if explain:
+                    if reusable:
+                        record = self.cached_receipt(key, gate)
+                else:
+                    receipt_lock = held.enter_context(self.lock("gate", key))
+                    if reusable:
+                        record = self.reuse(key, gate, receipt_lock)
+                    else:
+                        receipt_lock.exclusive()
                 hit = record is not None
                 if explain:
                     reason = (
@@ -492,6 +563,7 @@ class Runner:
                         temporary = Path(stream.name)
                     temporary.replace(receipt)
                     print(f"PASS    {name} ({time.monotonic() - started:.2f}s)", flush=True)
+                    receipt_lock.shared()  # runs that waited for this gate go on
                 if gate.get("artifact_environment"):
                     artifacts = [
                         p

@@ -387,6 +387,77 @@ def test_concurrent_runs_share_one_completed_success(repo, config):
     assert (repo / ".git/count").read_text() == "cp"
 
 
+@pytest.mark.parametrize("beside", ["worktree", "own directories", "same directories"])
+def test_only_runs_that_share_a_workspace_wait_for_each_other(
+    repo, config, tmp_path_factory, beside
+):
+    meeting = tmp_path_factory.mktemp("meeting")
+    # Each gate reports itself, then waits for the other one to be running too.
+    meet = (
+        f"touch {meeting}/$RUN_NAME; for i in $(seq 30); do "
+        f'[ "$(ls {meeting} | wc -l)" = 2 ] && exit 0; sleep 0.1; done; '
+        f"rm {meeting}/$RUN_NAME; exit 9"
+    )
+    config["gates"] = [
+        dict(id="core", stage="pre-push", inputs=["core.rs"], run=meet),
+        dict(id="python", stage="pre-push", inputs=["python.py"], run=meet),
+    ]
+    other = repo
+    if beside == "worktree":
+        other = tmp_path_factory.mktemp("trees") / "other"
+        subprocess.run(["git", "worktree", "add", "-q", str(other)], cwd=repo, check=True)
+    runs = []
+    for name, root, gate in (("a", repo, "core"), ("b", other, "python")):
+        code = (
+            "import json,sys; from pathlib import Path; "
+            "from molcrafts_ci.validation import Runner; "
+            f"r=Runner(Path({str(root)!r}),json.loads({json.dumps(json.dumps(config))})); "
+            f"sys.exit(r.execute(r.select(gate={gate!r})))"
+        )
+        env = {**os.environ, "RUN_NAME": name}
+        if beside == "own directories":
+            env |= {
+                "CARGO_TARGET_DIR": f"/target-{name}",
+                "UV_PROJECT_ENVIRONMENT": f"/venv-{name}",
+            }
+        runs.append(subprocess.Popen([sys.executable, "-c", code], env=env))
+    codes = [run.wait(timeout=60) for run in runs]
+    assert codes == ([9, 9] if beside == "same directories" else [0, 0])
+
+
+def test_runs_side_by_side_share_a_prerequisite_and_do_not_wait_for_the_rest(
+    repo, config, tmp_path_factory
+):
+    meeting = tmp_path_factory.mktemp("meeting")
+    meet = (
+        f"touch {meeting}/$RUN_NAME; for i in $(seq 100); do "
+        f'[ "$(ls {meeting} | wc -l)" = 2 ] && exit 0; sleep 0.1; done; exit 9'
+    )
+    build = "printf x >> .git/builds; sleep 1"
+    config["gates"] = [
+        dict(id="core", stage="pre-push", inputs=["core.rs"], run=build),
+        dict(id="python", stage="pre-push", inputs=["python.py"], run=meet, depends_on=["core"]),
+        dict(id="docs", stage="pre-push", inputs=["README.md"], run=meet, depends_on=["core"]),
+    ]
+    runs = []
+    for gate in ("python", "docs"):
+        code = (
+            "import json,sys; from pathlib import Path; "
+            "from molcrafts_ci.validation import Runner; "
+            f"r=Runner(Path({str(repo)!r}),json.loads({json.dumps(json.dumps(config))})); "
+            f"sys.exit(r.execute(r.select(gate={gate!r})))"
+        )
+        env = {
+            **os.environ,
+            "RUN_NAME": gate,
+            "CARGO_TARGET_DIR": f"/target-{gate}",
+            "UV_PROJECT_ENVIRONMENT": f"/venv-{gate}",
+        }
+        runs.append(subprocess.Popen([sys.executable, "-c", code], env=env))
+    assert [run.wait(timeout=60) for run in runs] == [0, 0]
+    assert (repo / ".git/builds").read_text() == "x"
+
+
 def test_result_rejects_missing_skipped_failed_and_cancelled_platforms():
     path = Path(__file__).parents[1] / "actions/validation-result/result.py"
     spec = importlib.util.spec_from_file_location("validation_result", path)
