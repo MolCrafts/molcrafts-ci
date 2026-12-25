@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The rules behind actions/ci-context, readable on their own and runnable
 # outside Actions (tests/test_ci_context.py). Reads CI_OWNER, CI_REPOSITORY,
-# CI_EVENT, CI_REF, CI_PR_HEAD, CI_PR_HEAD_REF, CI_PR_HEAD_SHA, CI_REMOTE;
-# appends key=value lines to $GITHUB_OUTPUT and echoes them.
+# CI_EVENT, CI_REF, CI_PR_HEAD, CI_PR_HEAD_REF; appends key=value lines to
+# $GITHUB_OUTPUT and echoes them.
 set -euo pipefail
 
 for var in CI_OWNER CI_REPOSITORY CI_EVENT CI_REF; do
@@ -27,32 +27,22 @@ if [ "$upstream" = false ] || [ "$integration" = true ] || [ "$CI_EVENT" != push
     tier=full
 fi
 
-# The local hooks test on Linux; GitHub tests what they cannot. The last
-# pre-push hook leaves a record of a commit that passed, refs/molci/<commit>
-# (molcrafts_ci/verified.py). A pull request with that record is not tested
-# again; one without it (a fork, Dependabot, a clone without hooks) is.
-verified=false
-if [ "$CI_EVENT" = pull_request ] && [ -n "${CI_PR_HEAD_SHA:-}" ] && [ -n "${CI_REMOTE:-}" ]; then
-    found=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$CI_REMOTE" "refs/molci/$CI_PR_HEAD_SHA" | cut -f1) || found=
-    [ "$found" = "$CI_PR_HEAD_SHA" ] && verified=true
-fi
-
-# Upstream, a push is tested on master only, there on every platform: what is
-# pushed to dev or a feature branch comes through a pull request.
-quiet_push=false
-if [ "$upstream" = true ] && [ "$CI_EVENT" = push ] && [ "${CI_WORKFLOW:-test}" = test ]; then
-    case "$CI_REF" in refs/heads/master | refs/tags/*) ;; *) quiet_push=true ;; esac
-fi
-
-# skip-pr skips every job but `context` and `result`: such a push, a pull
-# request with a record, one inside a fork (its push ran there), and the
-# release pull request (dev or master as head: master tests what it merges).
+# Run each commit once. A same-repository pull request is skipped when its
+# head commit was already run, full tier, by its push -- required checks are
+# keyed by commit SHA, so that push already satisfied them:
+#   - inside a fork, every such pull request (every fork push is full tier);
+#   - upstream, only one whose head is an integration branch (dev or master,
+#     as in `integration` above), such as the dev -> master release PR.
+# These do run: an upstream same-repository pull request from a feature
+# branch (Dependabot), whose push ran only the fast tier, so its required
+# full-tier checks must come from the pull request; a pull request from a fork
+# into upstream, whose push ran in the fork, not here; and a pull request
+# whose head repository is gone (a deleted fork: CI_PR_HEAD is empty).
 case "${CI_PR_HEAD_REF:-}" in
     dev | master) head_integration=true ;;
     *) head_integration=false ;;
 esac
-skip_pr=$quiet_push
-[ "$verified" = false ] || skip_pr=true
+skip_pr=false
 if [ "$CI_EVENT" = pull_request ] && [ "${CI_PR_HEAD:-}" = "$CI_REPOSITORY" ]; then
     if [ "$upstream" = false ] || [ "$head_integration" = true ]; then
         skip_pr=true
@@ -127,7 +117,7 @@ if [ "$native_profile" = true ]; then
             push:refs/tags/v*) intent=release; publish=true ;;
             schedule:*) intent=nightly ;;
             workflow_dispatch:*) intent=integration ;;
-            push:refs/heads/master) intent=integration ;;
+            push:refs/heads/dev | push:refs/heads/master) intent=integration ;;
             *) intent=fork-development; validate=false ;;
         esac
         # Untrusted PRs receive independent native validation. The configured
@@ -142,7 +132,6 @@ if [ "$native_profile" = true ]; then
            [ "${CI_PR_AUTHOR:-}" = "${trusted_repository%%/*}" ]; then
             native=false
         fi
-        [ "$verified" = false ] || validate=false
     fi
 fi
 
@@ -151,7 +140,6 @@ fi
     echo "upstream=$upstream"
     echo "integration=$integration"
     echo "skip-pr=$skip_pr"
-    echo "verified=$verified"
     echo "publish=$publish"
     echo "nightly=$nightly"
     echo "source-ref=$source_ref"

@@ -40,7 +40,7 @@ jobs:
   ports:
     name: test / unit (${{ matrix.os }})
     needs: [context, unit, docs]
-    if: needs.context.outputs.skip-pr != 'true' && github.ref == 'refs/heads/master'
+    if: needs.context.outputs.skip-pr != 'true' && needs.context.outputs.tier == 'full'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:

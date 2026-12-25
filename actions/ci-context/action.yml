@@ -51,9 +51,6 @@ inputs:
       Branch name (no refs/heads/) of a pull request's head; empty for other
       events
     default: ${{ github.event.pull_request.head.ref }}
-  pr-head-sha:
-    description: Head commit of a pull request; empty for other events
-    default: ${{ github.event.pull_request.head.sha }}
   pr-base-ref:
     description: Target branch of the pull request
     default: ${{ github.event.pull_request.base.ref }}
@@ -87,14 +84,13 @@ outputs:
     value: ${{ steps.context.outputs.integration }}
   skip-pr:
     description: >
-      Nothing to test on GitHub: a pull request whose head has the record of
-      the local hooks (`verified`), one inside a fork, the release pull request
-      (head dev or master), and every upstream push but those to master and
-      tags. Every job but `context` and `result` is skipped
+      A same-repository pull request whose head commit its push already ran
+      in full: every one inside a fork, and upstream one whose head is dev or
+      master (the release PR). Not an upstream feature-branch pull request
+      (Dependabot: its push ran only the fast tier), a fork -> upstream pull
+      request (its push ran in the fork) or one whose head repository is gone.
+      Every job but the context job is skipped
     value: ${{ steps.context.outputs.skip-pr }}
-  verified:
-    description: The pull request's head passed the local hooks (refs/molci/<commit>)
-    value: ${{ steps.context.outputs.verified }}
   publish:
     description: >
       A `v*` tag pushed to MolCrafts: the only run that uploads, deploys to a
@@ -126,8 +122,6 @@ runs:
         CI_REF: ${{ inputs.ref }}
         CI_PR_HEAD: ${{ inputs.pr-head-repository }}
         CI_PR_HEAD_REF: ${{ inputs.pr-head-ref }}
-        CI_PR_HEAD_SHA: ${{ inputs.pr-head-sha }}
-        CI_REMOTE: ${{ github.server_url }}/${{ inputs.repository }}
         CI_PR_BASE_REF: ${{ inputs.pr-base-ref }}
         CI_PR_AUTHOR: ${{ inputs.pr-author }}
       run: bash "$GITHUB_ACTION_PATH/context.sh"

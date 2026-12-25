@@ -11,7 +11,6 @@ def check(needs: dict) -> list[str]:
     failures = []
     context = needs.get("context", {})
     outputs = context.get("outputs", {})
-    required_native = outputs.get("native")
     if context.get("result") != "success" or outputs.get("validate") != "true":
         failures.append("context must succeed and explicitly require verification")
     if set(needs) != {"context", "platform", "native", "ports"}:
@@ -21,8 +20,9 @@ def check(needs: dict) -> list[str]:
         wanted = "success" if outputs.get(output) else "skipped"
         if needs.get(job, {}).get("result") != wanted:
             failures.append(f"{job} result must be {wanted}")
-    if required_native != "true" and not outputs.get("matrix"):
-        failures.append("context selected no Linux verification")
+    if not outputs.get("matrix") and not outputs.get("ports"):
+        failures.append("context selected no platform lanes")
+    required_native = outputs.get("native")
     if required_native not in ("true", "false"):
         failures.append("context did not specify native applicability")
     expected = "success" if required_native == "true" else "skipped"

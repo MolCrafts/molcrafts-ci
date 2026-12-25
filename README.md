@@ -15,34 +15,23 @@ From a consumer checkout, use the new CLI after v0.3.0 is published.
 ```bash
 molci partners pin-ci latest    # select the highest stable vX.Y.Z tag once
 molci partners pin-ci v0.3.0    # or select an exact published version
-molci partners pin-ci dev       # or the commit dev ends at now (a full commit works too)
 git diff
 ```
 
 The command updates shared workflow calls, composite actions, hooks,
-`CI_REF`, existing uv sources and their `uv.lock` together. Review and commit
-the diff; never edit one of these pins by hand.
+`CI_REF` and existing uv sources together. Review and commit the diff.
 An exact version stays in the files. Older commit pins still work while
 repositories migrate. Keep source commits in build records and lockfiles
 so every test result can be traced back to the code that ran.
 
 ## Which checks run?
 
-For the reusable `ci.yml` workflow, `.github/ci.toml` defines the checks.
+A commit checks its own files, a push runs the checks it affects, and master
+runs everything on every platform. `.github/ci.toml` lists the checks.
+See [the guide](docs/ci.md).
 
-| Event | Checks on GitHub |
-| --- | --- |
-| Push to master, tag | Linux, then macOS and Windows |
-| Pull request whose head passed the local hooks | None |
-| Any other pull request, manual run | Linux |
-| Push to dev or a feature branch of MolCrafts | None |
-| Fork push | Linux, reused for pull requests within that fork |
-
-The local hooks run every Linux check before a push and record the commits that
-passed. See [local verification](docs/local-first.md).
-
-Repositories using `CI_PROFILE` select their own platform lanes through
-`context.yml`. Release verification still requires the exact tested source.
+Repositories that still set `CI_PROFILE` or call `context.yml` use the older
+scheme in [local-first.md](docs/local-first.md) until they are moved over.
 
 ## Roadmap
 

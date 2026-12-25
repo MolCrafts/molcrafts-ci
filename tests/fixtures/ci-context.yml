@@ -32,7 +32,7 @@
     tier: fast
     upstream: 'true'
     integration: 'false'
-    skip-pr: 'true'
+    skip-pr: 'false'
     publish: 'false'
 - case: upstream dev push
   owner: MolCrafts
@@ -44,7 +44,7 @@
     tier: full
     upstream: 'true'
     integration: 'true'
-    skip-pr: 'true'
+    skip-pr: 'false'
     publish: 'false'
 - case: upstream master push
   owner: MolCrafts

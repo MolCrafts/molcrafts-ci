@@ -12,13 +12,3 @@
   stages: [pre-push]
   always_run: true
   pass_filenames: false
-# The last hook of a repository with `fail_fast: true`: records on GitHub that
-# the commit passed the hooks before it, so its pull request is not tested again.
-- id: molci-verified
-  name: Record the verified commit
-  entry: molci verified
-  language: python
-  stages: [pre-push]
-  always_run: true
-  pass_filenames: false
-  verbose: true

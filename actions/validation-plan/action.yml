@@ -12,9 +12,7 @@ outputs:
     description: Matrix of the Linux lanes; empty when the native job covers them
     value: ${{ steps.plan.outputs.matrix }}
   ports:
-    description: >
-      Matrix of the macOS and Windows lanes, which wait for Linux; empty
-      except on master
+    description: Matrix of the macOS and Windows lanes, which wait for Linux
     value: ${{ steps.plan.outputs.ports }}
 runs:
   using: composite
@@ -24,7 +22,6 @@ runs:
       env:
         NATIVE: ${{ inputs.native }}
         PROFILE: ${{ inputs.profile }}
-        MASTER: ${{ github.ref == 'refs/heads/master' }}
       run: |
         uv run --no-project --with pyyaml==6.0.3 python - "$GITHUB_ACTION_PATH/../../profiles" >> "$GITHUB_OUTPUT" <<'PY'
         import json, os, re, sys, yaml
@@ -37,7 +34,5 @@ runs:
         assert rows, "no required platform lanes"
         for output, wanted in (("matrix", True), ("ports", False)):
             part = [row for row in rows if row["os"].startswith("ubuntu") is wanted]
-            if not wanted and os.environ["MASTER"] != "true":
-                part = []
             print(f"{output}=" + (json.dumps({"include": part}) if part else ""))
         PY

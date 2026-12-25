@@ -19,7 +19,7 @@ rust = true
 molrs = "MolCrafts/molrs@dev"
 
 [check.lint]
-stage = "pre-commit"
+stage = "master"
 run = ["uvx ruff check src", "uvx ty check src"]
 
 [check.test]
@@ -32,7 +32,6 @@ dashboard = "tests"
 
 [dashboard]
 project = "molpy"
-branch = "dev"
 """
 
 
@@ -46,11 +45,11 @@ def test_reads_every_table(tmp_path: Path) -> None:
     config = load(write(tmp_path, MOLPY))
     assert config.env == {"PYTHONWARNDEFAULTENCODING": "1"}
     assert [(p.name, p.repository, p.ref) for p in config.partners] == [
-        ("molrs", "MolCrafts/molrs", "dev")
+        ("molrs", "MolCrafts/molrs")
     ]
     lint, test = config.checks
     assert lint.run == ("uvx ruff check src", "uvx ty check src")
-    assert lint.stage == "pre-commit"
+    assert lint.stage == "master"
     assert lint.os == ("linux",)
     # [tools] fills in what a check does not say.
     assert lint.python == ("3.12",) and lint.rust is True
@@ -61,7 +60,7 @@ def test_reads_every_table(tmp_path: Path) -> None:
 def test_partners_are_optional(tmp_path: Path) -> None:
     config = load(write(tmp_path, '[check.test]\nrun = "pytest"\n'))
     assert config.partners == ()
-    assert config.checks[0].stage == "pre-push"
+    assert config.checks[0].stage == "push"
 
 
 @pytest.mark.parametrize(
@@ -70,7 +69,7 @@ def test_partners_are_optional(tmp_path: Path) -> None:
         ('[check.test]\nrun = "x"\nstgae = "pre-push"\n', "check.test.stgae: unknown key"),
         ("[check.test]\nrun = []\n", "check.test.run: must be a command"),
         ('[check.test]\nrun = "x"\nos = ["ubuntu"]\n', "check.test.os: must list"),
-        ('[check.test]\nrun = "x"\nstage = "push"\n', "check.test.stage: must be one of"),
+        ('[check.test]\nrun = "x"\nstage = "pre-push"\n', "check.test.stage: must be one of"),
         ('[partners]\nmolrs = "molrs"\n[check.t]\nrun = "x"\n', "partners.molrs: must read"),
         ('[partners]\nmolrs = "MolCrafts/molrs@0123abc"\n', "ci.toml: no [check.<name>]"),
         ('[check.t]\nrun = "x"\n[dashboard]\nproject = "p"\n', "dashboard: no check publishes"),

@@ -1,6 +1,6 @@
 """Partner repositories, checked out next to this one as `../<name>`.
 
-CI clones each partner at the branch or tag `.github/ci.toml` names. Locally
+CI fetches each partner at the branch, tag or commit `.github/ci.toml` names. Locally
 the sibling checkout a developer already has is used as it is; `molci check`
 says which branch and commit that is, so a difference from CI is visible
 rather than silent.
@@ -65,24 +65,16 @@ def fetch(root: Path, config: Config, *, log: Callable[[str], None] = print) -> 
             log(f"{partner.name}: ../{partner.name} already there ({describe(dest)})")
             continue
         log(f"{partner.name}: cloning {partner.repository}@{partner.ref} into ../{partner.name}")
-        done = subprocess.run(
-            [
-                "git",
-                "clone",
-                "--quiet",
-                "--depth",
-                "1",
-                "--branch",
-                partner.ref,
-                partner.url,
-                str(dest),
-            ],
-            env=clean_git_env(),
-            check=False,
-        )
-        if done.returncode:
-            shutil.rmtree(dest, ignore_errors=True)
-            raise RuntimeError(f"cannot clone {partner.repository}@{partner.ref}")
+        # Not `git clone --branch`: that takes no commit.
+        for args in (
+            ["init", "--quiet", str(dest)],
+            ["-C", str(dest), "remote", "add", "origin", partner.url],
+            ["-C", str(dest), "fetch", "--quiet", "--depth", "1", "origin", partner.ref],
+            ["-C", str(dest), "checkout", "--quiet", "--detach", "FETCH_HEAD"],
+        ):
+            if subprocess.run(["git", *args], env=clean_git_env(), check=False).returncode:
+                shutil.rmtree(dest, ignore_errors=True)
+                raise RuntimeError(f"cannot clone {partner.repository}@{partner.ref}")
 
 
 def require(root: Path, config: Config, *, log: Callable[[str], None] = print) -> None:

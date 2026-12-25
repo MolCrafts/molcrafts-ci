@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
+import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -13,7 +16,7 @@ CONFIG = parse(
     {
         "env": {"GREETING": "hello"},
         "check": {
-            "lint": {"run": "echo lint >> log", "stage": "pre-commit"},
+            "lint": {"run": "echo lint >> log", "stage": "master"},
             "test": {
                 "run": ['echo "$GREETING $UV_PYTHON" >> log', "false | cat", "echo never >> log"]
             },
@@ -46,17 +49,16 @@ def test_windows_without_git_bash_fails_actionably(monkeypatch):
         run.bash_executable()
 
 
-def test_select_by_name_stage_or_everything_but_release() -> None:
-    assert [c.name for c in select(CONFIG, ["test"], None)] == ["test"]
-    assert [c.name for c in select(CONFIG, [], "pre-commit")] == ["lint"]
-    assert [c.name for c in select(CONFIG, [], None)] == ["lint", "test"]
+def test_select_by_name_or_everything_but_release() -> None:
+    assert [c.name for c in select(CONFIG, ["test"])] == ["test"]
+    assert [c.name for c in select(CONFIG, [])] == ["lint", "test"]
     with pytest.raises(ConfigError, match="no \\[check.docs\\]"):
-        select(CONFIG, ["docs"], None)
+        select(CONFIG, ["docs"])
 
 
 def test_runs_commands_in_order_with_env_and_stops_at_a_failure(tmp_path: Path) -> None:
     logs: list[str] = []
-    code = run_checks(tmp_path, CONFIG, select(CONFIG, [], None), python="3.13", log=logs.append)
+    code = run_checks(tmp_path, CONFIG, select(CONFIG, []), python="3.13", log=logs.append)
     assert code == 1  # pipefail: `false | cat` fails
     assert (tmp_path / "log").read_text().splitlines() == ["lint", "hello 3.13"]
     assert logs[-1] == "molci: check `test` failed (exit 1): false | cat"
@@ -103,3 +105,106 @@ def test_existing_partner_reports_its_branch(tmp_path: Path) -> None:
     assert run_checks(repo, config, list(config.checks), log=logs.append) == 0
     assert logs[0].startswith("molrs: ../molrs is dev @ ")
     assert logs[0].endswith("(CI uses dev)")
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """A repository with a base commit, and a second one that changes `src/a`."""
+    for name in [k for k in os.environ if k.startswith(("GIT_", "PRE_COMMIT"))]:
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(run, "red_master", lambda root: "")
+
+    def git(*args: str) -> str:
+        argv = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args]
+        done = subprocess.run(argv, cwd=tmp_path, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    monkeypatch.setenv("PRE_COMMIT_FROM_REF", git("rev-parse", "HEAD"))
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/a").write_text("a")
+    git("add", "src")
+    git("commit", "-qm", "change")
+    monkeypatch.setenv("PRE_COMMIT_TO_REF", git("rev-parse", "HEAD"))
+    return tmp_path
+
+
+def push(repo: Path, budget: float = 60, **checks: dict) -> tuple[int, str]:
+    logs: list[str] = []
+    code = run.push(repo, parse({"check": checks}, Path("ci.toml")), budget=budget, log=logs.append)
+    return code, "\n".join(logs)
+
+
+def test_push_runs_only_the_push_checks_whose_files_changed(repo: Path) -> None:
+    code, log = push(
+        repo,
+        src={"run": "echo src >> ran", "paths": ["src/*"]},
+        site={"run": "echo site >> ran", "paths": ["site/*"]},
+        always={"run": "echo always >> ran"},
+        full={"run": "echo full >> ran", "stage": "master"},
+    )
+    assert code == 0, log
+    assert (repo / "ran").read_text().split() == ["src", "always"]
+
+
+def test_push_runs_everything_when_the_old_commit_is_unknown(repo: Path, monkeypatch) -> None:
+    monkeypatch.setenv("PRE_COMMIT_FROM_REF", "0" * 40)
+    push(repo, site={"run": "echo site >> ran", "paths": ["site/*"]})
+    assert (repo / "ran").exists()
+
+
+def test_push_is_blocked_by_a_failure_and_shows_its_output(repo: Path) -> None:
+    code, log = push(repo, bad={"run": "echo the reason; exit 3"}, later={"run": "touch ran"})
+    assert code == 1
+    assert "the reason" in log
+    assert "molci check bad" in log
+    assert not (repo / "ran").exists()
+
+
+def test_push_leaves_a_check_without_its_tool_to_master(repo: Path) -> None:
+    code, log = push(repo, wasm={"run": "no-such-tool-here"}, later={"run": "touch ran"})
+    assert code == 0
+    assert "skipped wasm, a tool is missing" in log
+    assert (repo / "ran").exists()
+
+
+def test_push_ends_a_hanging_check_with_everything_it_started(repo: Path) -> None:
+    code, log = push(
+        repo,
+        budget=1,
+        slow={"run": "(sleep 3; touch survived) & sleep 60"},
+        later={"run": "touch ran"},
+    )
+    assert code == 0
+    assert "stopped after 1 s: slow, later; master tests it" in log
+    time.sleep(3)
+    assert not (repo / "survived").exists()
+    assert not (repo / "ran").exists()
+
+
+def test_push_of_another_commit_tests_nothing(repo: Path, monkeypatch) -> None:
+    monkeypatch.setenv("PRE_COMMIT_TO_REF", os.environ["PRE_COMMIT_FROM_REF"])
+    code, log = push(repo, test={"run": "exit 1"})
+    assert code == 0
+    assert "not checked out" in log
+
+
+def test_push_names_a_red_master(repo: Path, monkeypatch) -> None:
+    monkeypatch.setattr(run, "red_master", lambda root: "https://example.com/run/1")
+    assert (
+        "master is red, fix that first: https://example.com/run/1"
+        in push(repo, test={"run": "true"})[1]
+    )
+
+
+@pytest.mark.parametrize(("conclusion", "red"), [("failure", True), ("success", False)])
+def test_red_master_reads_the_newest_finished_test_run(monkeypatch, conclusion, red) -> None:
+    runs = [
+        {"workflowName": "docs", "status": "completed", "conclusion": "failure", "url": "docs"},
+        {"workflowName": "test", "status": "in_progress", "conclusion": "", "url": "running"},
+        {"workflowName": "test", "status": "completed", "conclusion": conclusion, "url": "newest"},
+    ]
+    done = subprocess.CompletedProcess([], 0, stdout=json.dumps(runs))
+    monkeypatch.setattr(run.subprocess, "run", lambda *a, **k: done)
+    assert run.red_master(Path()) == ("newest" if red else "")

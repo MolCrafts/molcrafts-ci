@@ -2,19 +2,20 @@ name: ci
 
 # The one CI workflow of every MolCrafts repository. What to check lives in
 # the repository's own .github/ci.toml; this file only runs it. Another
-# repository calls it from its .github/workflows/ci.yml:
+# repository calls it from its .github/workflows/test.yml (docs/ci.md).
 #
-#   jobs:
-#     ci:
-#       uses: MolCrafts/molcrafts-ci/.github/workflows/ci.yml@v0.3.0
-#       secrets: inherit
+# The pre-push hooks test what goes to dev, so a pull request from the same
+# repository runs nothing here: its `result` is a skipped job, which GitHub
+# counts as passed. Pull requests from forks and Dependabot get the push checks
+# on Linux. A push to master gets every check, on Linux first, then on macOS and
+# Windows.
 #
-# molcrafts-ci runs the same file on its own pushes. `$/actions/...` is the
-# Action from the same commit as this workflow, whoever calls it.
+# molcrafts-ci runs the same file itself. `$/actions/...` is the Action from
+# the same commit as this workflow, whoever calls it.
 
 on:
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
     branches: [dev, master]
   workflow_dispatch:
@@ -23,14 +24,19 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same feature branch replaces the older run.
+# A newer push to a pull request replaces the older run.
 concurrency:
   group: ci-${{ github.repository }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ !contains(fromJSON('["refs/heads/dev","refs/heads/master","refs/heads/main"]'), github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
       ports: ${{ steps.plan.outputs.ports }}
@@ -48,6 +54,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.checks != '[]'
     runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
@@ -90,6 +97,12 @@ jobs:
           cache: ${{ hashFiles(matrix.node-lockfile) != '' && 'npm' || '' }}
           cache-dependency-path: ${{ matrix.node-lockfile }}
 
+      - name: Setup
+        if: matrix.setup != ''
+        env:
+          SETUP: ${{ matrix.setup }}
+        run: bash --noprofile --norc -eo pipefail -c "$SETUP"
+
       - name: ${{ matrix.check }}
         run: molci check "${{ matrix.check }}" --python "${{ matrix.python }}"
 
@@ -103,7 +116,7 @@ jobs:
           cargo-test: ${{ matrix.cargo-test }}
           coverage: ${{ matrix.coverage }}
 
-      # A push to the [dashboard] branch on MolCrafts: what this check
+      # A push to master on MolCrafts: what this check
       # measured becomes project history on the dashboard.
       - name: Dashboard snapshot
         if: ${{ !cancelled() && matrix.dashboard != '' }}
@@ -136,8 +149,9 @@ jobs:
   ports:
     name: ${{ matrix.name }}
     needs: [plan, check]
-    if: ${{ !failure() && !cancelled() && needs.plan.outputs.ports != '[]' }}
+    if: ${{ !failure() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.ports != '[]' }}
     runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
@@ -147,11 +161,12 @@ jobs:
         shell: bash
     steps: *check-steps
 
-  # The one check branch rules require: `ci / result` passes when every check
-  # passed (or none had to run, as on a pull request inside a fork).
+  # The one check branch rules require, `test / result`: passed when every check
+  # passed, skipped when there was nothing to run.
   result:
     needs: [plan, check, ports]
-    if: always()
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - name: Every check passed
