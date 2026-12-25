@@ -96,6 +96,8 @@ jobs:
           node-version-file: ${{ matrix.node-version-file }}
           cache: ${{ hashFiles(matrix.node-lockfile) != '' && 'npm' || '' }}
           cache-dependency-path: ${{ matrix.node-lockfile }}
+          # setup-node would turn its npm cache on by itself, and fail without a lockfile.
+          package-manager-cache: ${{ hashFiles(matrix.node-lockfile) != '' }}
 
       - if: matrix.cache != ''
         uses: actions/cache@v5.1.0
