@@ -9,8 +9,11 @@ inputs:
     required: true
 outputs:
   matrix:
-    description: Platform lane matrix
+    description: Matrix of the Linux lanes; empty when the native job covers them
     value: ${{ steps.plan.outputs.matrix }}
+  ports:
+    description: Matrix of the macOS and Windows lanes, which wait for Linux
+    value: ${{ steps.plan.outputs.ports }}
 runs:
   using: composite
   steps:
@@ -29,5 +32,7 @@ runs:
         excluded = {"native", "linux"} if os.environ["NATIVE"] == "true" else {"native"}
         rows = [{"lane": name, "os": spec["runner"]} for name, spec in profile["platforms"].items() if name not in excluded and not spec.get("manual")]
         assert rows, "no required platform lanes"
-        print("matrix=" + json.dumps({"include": rows}))
+        for output, wanted in (("matrix", True), ("ports", False)):
+            part = [row for row in rows if row["os"].startswith("ubuntu") is wanted]
+            print(f"{output}=" + (json.dumps({"include": part}) if part else ""))
         PY

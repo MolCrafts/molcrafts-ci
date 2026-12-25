@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from molcrafts_ci import validation as v
 
@@ -458,30 +459,81 @@ def test_runs_side_by_side_share_a_prerequisite_and_do_not_wait_for_the_rest(
     assert (repo / ".git/builds").read_text() == "x"
 
 
-def test_result_rejects_missing_skipped_failed_and_cancelled_platforms():
+def result_action():
     path = Path(__file__).parents[1] / "actions/validation-result/result.py"
     spec = importlib.util.spec_from_file_location("validation_result", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    needs = {
-        "context": {"result": "success", "outputs": {"validate": "true", "native": "true"}},
-        "platform": {"result": "success"},
+    return module
+
+
+def result_needs(matrix="{}", ports="{}"):
+    outputs = {"validate": "true", "native": "true", "matrix": matrix, "ports": ports}
+    return {
+        "context": {"result": "success", "outputs": outputs},
         "native": {"result": "success"},
+        "platform": {"result": "success" if matrix else "skipped"},
+        "ports": {"result": "success" if ports else "skipped"},
     }
-    assert module.check(needs) == []
+
+
+def test_result_rejects_missing_skipped_failed_and_cancelled_platforms():
+    check = result_action().check
+    assert check(result_needs()) == []
     for status in ["skipped", "failure", "cancelled", None]:
-        needs["context"]["result"] = status
-        assert module.check(needs)
-    needs["context"]["result"] = "success"
+        for job in ["context", "native", "platform", "ports"]:
+            needs = result_needs()
+            needs[job]["result"] = status
+            assert check(needs), (job, status)
     for decision in ["false", "", None]:
+        needs = result_needs()
         needs["context"]["outputs"]["validate"] = decision
-        assert module.check(needs)
-    needs["context"]["outputs"]["validate"] = "true"
-    for status in ["skipped", "failure", "cancelled", None]:
-        needs["platform"]["result"] = status
-        assert module.check(needs)
-    del needs["platform"]
-    assert module.check(needs)
+        assert check(needs)
+    for job in ["platform", "ports"]:
+        needs = result_needs()
+        del needs[job]
+        assert check(needs)
+
+
+def test_result_expects_a_job_without_lanes_to_be_skipped():
+    check = result_action().check
+    assert check(result_needs(matrix="")) == []
+    assert check(result_needs(ports="")) == []
+    assert check(result_needs(matrix="", ports=""))
+    needs = result_needs(matrix="")
+    needs["platform"]["result"] = "failure"
+    assert check(needs)
+
+
+@pytest.mark.parametrize(
+    "profile,native,linux,ports",
+    [
+        ("rust-python", "true", ["wasm"], ["windows", "macos"]),
+        ("rust-python", "false", ["linux", "wasm"], ["windows", "macos"]),
+        ("cpp-python", "true", [], ["macos", "windows"]),
+        ("cpp-python", "false", ["linux"], ["macos", "windows"]),
+        ("molpack", "true", [], ["macos", "windows"]),
+    ],
+)
+def test_plan_separates_linux_from_the_lanes_that_wait_for_it(
+    tmp_path, profile, native, linux, ports
+):
+    action = Path(__file__).parents[1] / "actions/validation-plan"
+    step = yaml.safe_load((action / "action.yml").read_text(encoding="utf-8"))["runs"]["steps"][0]
+    out = tmp_path / "output"
+    env = os.environ | {
+        "NATIVE": native,
+        "PROFILE": profile,
+        "GITHUB_ACTION_PATH": str(action),
+        "GITHUB_OUTPUT": str(out),
+    }
+    subprocess.run(["bash", "-e", "-c", step["run"]], env=env, check=True)
+    got = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
+
+    def lanes(text):
+        return [row["lane"] for row in json.loads(text)["include"]] if text else []
+
+    assert (lanes(got["matrix"]), lanes(got["ports"])) == (linux, ports)
 
 
 def test_full_failure_revokes_an_existing_success(repo, config):

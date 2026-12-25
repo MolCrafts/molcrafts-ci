@@ -168,7 +168,10 @@ def _cmd_plan(args: argparse.Namespace) -> int:
     config = ci_config.load(Path(args.root))
     stages = ("release",) if args.release else ("pre-commit", "pre-push")
     rows = plan.legs(config, _github_event(), stages=stages)
-    print(f"checks={json.dumps(rows)}")
+    # macOS and Windows jobs start only after the Linux ones passed.
+    linux = [row for row in rows if row["runs-on"].startswith("ubuntu")]
+    print(f"checks={json.dumps(linux)}")
+    print(f"ports={json.dumps([row for row in rows if row not in linux])}")
     for row in rows:
         print(f"  {row['name']} on {row['runs-on']}", file=sys.stderr)
     return 0

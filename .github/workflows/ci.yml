@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
+      ports: ${{ steps.plan.outputs.ports }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -54,7 +55,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    steps:
+    steps: &check-steps
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -130,10 +131,25 @@ jobs:
           upload-artifact: "false"
           ssh-key: ${{ secrets.MOLCRAFTS_CI_SSH_KEY }}
 
+  # The same checks on macOS and Windows, once every Linux check passed.
+  ports:
+    name: ${{ matrix.name }}
+    needs: [plan, check]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.ports != '[]' }}
+    runs-on: ${{ matrix.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.ports) }}
+    defaults:
+      run:
+        shell: bash
+    steps: *check-steps
+
   # The one check branch rules require: `ci / result` passes when every check
   # passed (or none had to run, as on a pull request inside a fork).
   result:
-    needs: [plan, check]
+    needs: [plan, check, ports]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -141,6 +157,10 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           CHECKS: ${{ needs.check.result }}
+          PORTS: ${{ needs.ports.result }}
         run: |
-          echo "plan: $PLAN, checks: $CHECKS"
-          [ "$PLAN" = success ] && { [ "$CHECKS" = success ] || [ "$CHECKS" = skipped ]; }
+          echo "plan: $PLAN, Linux: $CHECKS, macOS and Windows: $PORTS"
+          [ "$PLAN" = success ] || exit 1
+          for result in "$CHECKS" "$PORTS"; do
+            [ "$result" = success ] || [ "$result" = skipped ] || exit 1
+          done

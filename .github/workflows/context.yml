@@ -8,7 +8,11 @@ on:
         default: ""
     outputs:
       matrix:
+        description: Linux lanes of the profile; empty when the native job covers them
         value: ${{ jobs.context.outputs.matrix }}
+      ports:
+        description: macOS and Windows lanes; they start after the Linux jobs passed
+        value: ${{ jobs.context.outputs.ports }}
       intent:
         value: ${{ jobs.context.outputs.intent }}
       validate:
@@ -46,6 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      ports: ${{ steps.plan.outputs.ports }}
       intent: ${{ steps.context.outputs.intent }}
       validate: ${{ steps.context.outputs.validate }}
       native: ${{ steps.context.outputs.native }}

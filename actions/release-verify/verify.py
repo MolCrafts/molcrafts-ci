@@ -71,7 +71,12 @@ def main() -> int:
             jobs = [job for page in api(path) for job in page["jobs"]]
             result = [j for j in jobs if j["name"] == "test / result"]
             native = [j for j in jobs if j["name"] == "test / native"]
-            platform = [j for j in jobs if j["name"].startswith("test / platform (")]
+            # A matrix job without lanes is listed once, skipped, name unexpanded.
+            platform = [
+                j
+                for j in jobs
+                if j["name"].startswith("test / platform (") and "${{" not in j["name"]
+            ]
             expected = {
                 f"test / platform ({lane})"
                 for lane in registry["platforms"]

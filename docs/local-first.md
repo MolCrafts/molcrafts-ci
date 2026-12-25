@@ -56,6 +56,13 @@ External PRs, Dependabot and master pushes run independent native validation
 plus platform lanes. Roy-Kid/molpy:dev PRs authored by Roy-Kid and targeting
 upstream dev run every platform lane; the identity comes from GitHub event
 metadata. Dev pushes run platform integration. Fork pushes compile nothing. Required jobs must explicitly succeed for `test / result`.
+
+Linux goes first. macOS and Windows lanes are a second job, `ports`, that starts
+only after every Linux job passed; when Linux fails they are skipped and
+`test / result` is red. The `order` rule of `check-workflows` holds every
+repository to this, in test, nightly and release workflows. The two jobs share
+their steps through a YAML anchor (`steps: &steps`, `steps: *steps`).
+
 Release evidence must come from the exact upstream master commit and one
 successful workflow attempt. Untrusted tests use hosted runners and read-only
 permissions. Weekly measurements and explicitly requested package publication

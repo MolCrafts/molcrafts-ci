@@ -88,6 +88,8 @@ def test_atomiverse_requires_its_exact_native_and_platform_run(monkeypatch, miss
     jobs = [
         {"name": "test / result", "conclusion": "success"},
         {"name": "test / native", "conclusion": "success"},
+        # The Linux matrix has no lanes beside native: listed once, unexpanded.
+        {"name": "test / platform (${{ matrix.lane }})", "conclusion": "skipped"},
     ]
     jobs += [
         {"name": f"test / platform ({lane})", "conclusion": "success"}
