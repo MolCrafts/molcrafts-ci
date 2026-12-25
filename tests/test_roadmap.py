@@ -103,6 +103,15 @@ def test_verify_reports_duplicates_and_unknown_marks(repo, capsys):
     assert "there twice" in said and "'yes'" in said
 
 
+def test_a_row_with_a_bare_bar_counts_and_is_reported(repo, capsys):
+    path = repo / "docs/roadmap/charges.md"
+    path.write_text(CHAPTER + "| PPPM | ✓ | ✓ | |F| within 1e-5 |\n", encoding="utf-8")
+    assert run(repo, "find", "PPPM") == 0
+    assert run(repo, "verify") == 1
+    assert "as \\|" in capsys.readouterr().out
+    assert run(repo, "mark", "PPPM", "cpu=done", "--evidence", "proof") == 2
+
+
 def test_render_draws_every_row_and_fills_the_readme(repo):
     readme = repo / "README.md"
     readme.write_text(

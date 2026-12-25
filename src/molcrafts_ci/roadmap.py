@@ -74,6 +74,10 @@ class Row:
         return _plain(self.cells[_name_column(self.header)])
 
     @property
+    def whole(self) -> bool:
+        return len(self.cells) == len(self.header)
+
+    @property
     def id(self) -> str:
         return f"{self.chapter}/{_slug(self.name)}"
 
@@ -140,7 +144,7 @@ def _read_chapter(path: Path, config: Config) -> list[Row]:
         if i + 1 < len(lines) and RULE.match(lines[i + 1]):
             header = tuple(cells) if set(config.columns) <= set(cells) else None
             continue
-        if header is None or len(cells) != len(header):
+        if header is None or len(cells) <= max(header.index(c) for c in config.columns):
             continue
         marks = {c: cells[header.index(c)][:1] for c in config.columns}
         if set(marks.values()) & {"—", "–", "-"}:
@@ -237,10 +241,16 @@ def add(root: Path, config: Config, name: str, chapter: str, section: str, note:
     return resolve(read(root, config), f"{chapter}/{slug}"), True
 
 
+def _wrong(row: Row) -> str:
+    return f"{len(row.cells)} cells under {len(row.header)} columns; write a | inside a cell as \\|"
+
+
 def mark(root: Path, config: Config, wanted: str, states: list[str], evidence: str, note: str):
     row = resolve(read(root, config), wanted)
     if row.generated:
         raise RoadmapError(f"{row.id} is written by a generator; change what feeds it")
+    if not row.whole:
+        raise RoadmapError(f"{row.id} has {_wrong(row)}")
     names = {c.lower(): c for c in config.columns}
     changes = {}
     for item in states:
@@ -280,6 +290,8 @@ def verify(root: Path, config: Config) -> list[str]:
     rows, problems, seen = read(root, config), [], {}
     for row in rows:
         at = row.record(root)["at"]
+        if not row.whole:
+            problems.append(f"{at}: {_wrong(row)}")
         problems += [
             f"{at}: {column} is {row.cells[row.header.index(column)][:12]!r}, not one of ✓ ⚡ ◐ ○"
             for column, state in row.states.items()
