@@ -32,6 +32,7 @@ RULES = [
     "context",
     "name",
     "needs",
+    "order",
     "pin",
     "publish",
     "skip-pr",
@@ -64,6 +65,11 @@ EXPECTED_BAD = {
         ("lint.yml", None, "concurrency"),
         ("release.yml", None, "concurrency"),
         ("docs.yml", None, "concurrency"),
+    },
+    "order": {
+        ("test.yml", "unit", "order"),  # Linux and macOS in one matrix
+        ("test.yml", "ports", "order"),  # does not wait for docs
+        ("release.yml", "wheels-ports", "order"),  # does not wait for its Linux twin
     },
     "pin": {("lint.yml", None, "pin"), ("action.yml", None, "pin")},
     "comment": {("docs.yml", None, "comment")},
@@ -471,16 +477,30 @@ def native_workflow(tmp_path):
                 "name": "test / platform (${{ matrix.lane }})",
                 "needs": "context",
                 "runs-on": "${{ matrix.os }}",
-                "if": condition,
+                "if": condition + " && needs.context.outputs.matrix != ''",
                 "strategy": {
                     "fail-fast": False,
                     "matrix": "${{ fromJSON(needs.context.outputs.matrix) }}",
                 },
                 "steps": [{"run": "molci platform ${{ matrix.lane }}"}],
             },
+            "ports": {
+                "name": "test / platform (${{ matrix.lane }})",
+                "needs": ["context", "native", "platform"],
+                "runs-on": "${{ matrix.os }}",
+                "if": (
+                    f"${{{{ !failure() && !cancelled() && {condition} && "
+                    "needs.context.outputs.ports != '' }}"
+                ),
+                "strategy": {
+                    "fail-fast": False,
+                    "matrix": "${{ fromJSON(needs.context.outputs.ports) }}",
+                },
+                "steps": [{"run": "molci platform ${{ matrix.lane }}"}],
+            },
             "result": {
                 "name": "test / result",
-                "needs": ["context", "native", "platform"],
+                "needs": ["context", "native", "platform", "ports"],
                 "runs-on": "ubuntu-latest",
                 "if": (
                     "always() && (needs.context.result != 'success' || "
@@ -507,7 +527,18 @@ def test_native_workflow_passes(native_workflow):
 
 
 @pytest.mark.parametrize(
-    "mutation", ["skip", "context-mask", "cycle", "missing", "permissions", "pin", "matrix"]
+    "mutation",
+    [
+        "skip",
+        "context-mask",
+        "cycle",
+        "missing",
+        "permissions",
+        "pin",
+        "matrix",
+        "order",
+        "one-job",
+    ],
 )
 def test_native_workflow_fail_closed(native_workflow, mutation):
     root, path, spec = native_workflow
@@ -524,6 +555,11 @@ def test_native_workflow_fail_closed(native_workflow, mutation):
         jobs["native"]["permissions"] = {"id-token": "write"}
     elif mutation == "pin":
         jobs["native"]["steps"].append({"uses": "actions/checkout@master"})
+    elif mutation == "order":
+        jobs["ports"]["needs"] = ["context", "platform"]
+    elif mutation == "one-job":
+        del jobs["ports"]
+        jobs["result"]["needs"].remove("ports")
     else:
         jobs["platform"]["strategy"]["matrix"] = {"include": []}
     path.write_text(yaml.safe_dump(spec, sort_keys=False))

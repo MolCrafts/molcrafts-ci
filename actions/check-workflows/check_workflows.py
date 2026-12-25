@@ -39,6 +39,9 @@ scheme (Revisions 2-4), the ones a reviewer cannot be trusted to see:
                every other job, runs `if: always()` and fails unless each
                succeeded or was skipped. It is the one check branch rules
                require
+  order        macOS and Windows start after Linux passed: no job mixes them
+               with Linux in one matrix; in test.yml such a job needs every
+               Linux job, elsewhere the Linux job that runs the same steps
   release      every upload goes to a target .github/release.toml declares
                (molcrafts_ci/release.py: pypi, npm, crates-io,
                vscode-marketplace, github-release, github-pages,
@@ -103,6 +106,10 @@ CANCEL_IN_PROGRESS = (
     '${{ !contains(fromJSON(\'["refs/heads/dev","refs/heads/master"]\'), '
     "github.ref) && !startsWith(github.ref, 'refs/tags/') }}"
 )
+# macOS and Windows runners are scarce and slow: Linux finds most failures first.
+PORT_RUNNER = re.compile(r"\b(?:macos|windows)-")
+LINUX_RUNNER = re.compile(r"\bubuntu-")
+
 # These never cancel: a schedule, a release or a deploy is not superseded.
 NEVER_CANCEL = {"context", "nightly", "release", "deploy"}
 
@@ -543,6 +550,41 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
         if cycle(job_id):
             report(job_id, "needs", "circular job dependencies; remove the cycle")
 
+    # order: macOS and Windows wait for Linux.
+    def needs_all(job_id: str) -> set[str]:
+        found: set[str] = set()
+        pending = needs_of(jobs.get(job_id) or {})
+        while pending:
+            dep = pending.pop()
+            if dep in jobs and dep not in found:
+                found.add(dep)
+                pending += needs_of(jobs[dep] or {})
+        return found
+
+    runners = {
+        job_id: f"{(job or {}).get('runs-on', '')} {(job or {}).get('strategy', '')}"
+        for job_id, job in jobs.items()
+    }
+    ports = {job_id for job_id in ids if PORT_RUNNER.search(runners[job_id])}
+    for job_id in sorted(ports, key=ids.index):
+        if LINUX_RUNNER.search(runners[job_id]):
+            report(
+                job_id,
+                "order",
+                "runs Linux and macOS/Windows in one matrix; give macOS and Windows "
+                "their own job that needs the Linux one",
+            )
+            continue
+        before = {
+            other
+            for other in ids
+            if other not in ports | {"result"}
+            and not needs_all(other) & ports
+            and (stem == "test" or (jobs[other] or {}).get("steps") == jobs[job_id].get("steps"))
+        }
+        if missing := sorted(before - needs_all(job_id)):
+            report(job_id, "order", f"must start after Linux passed; add {missing} to its `needs`")
+
     # skip-pr: transitive skipping, unless always()/cancelled() overrides it.
     if not native_profile and events & PR_EVENTS and "context" in jobs:
         gated: dict[str, bool] = {}
@@ -657,14 +699,22 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
                         "result",
                         "use pinned validation-result with complete toJSON(needs)",
                     )
-                if set(jobs) != {"context", "native", "platform", "result"}:
+                if set(jobs) != {"context", "native", "platform", "ports", "result"}:
                     report(
                         None,
                         "platform",
-                        "the native profile requires context, native, platform, result jobs",
+                        "the native profile requires context, native, platform, ports, result jobs",
                     )
                 expected_conditions = {
-                    "platform": "needs.context.outputs.validate == 'true'",
+                    "platform": (
+                        "needs.context.outputs.validate == 'true' && "
+                        "needs.context.outputs.matrix != ''"
+                    ),
+                    "ports": (
+                        "!failure() && !cancelled() && "
+                        "needs.context.outputs.validate == 'true' && "
+                        "needs.context.outputs.ports != ''"
+                    ),
                     "native": (
                         "needs.context.outputs.validate == 'true' && "
                         "needs.context.outputs.native == 'true'"
@@ -682,9 +732,12 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
                         for s in job.get("steps", [])
                     ):
                         report(name, "platform", "invoke the registry platform lane through molci")
-                matrix = (jobs.get("platform") or {}).get("strategy", {}).get("matrix")
-                if matrix != "${{ fromJSON(needs.context.outputs.matrix) }}":
-                    report("platform", "platform", "use context's authoritative lane matrix")
+                for name, output in (("platform", "matrix"), ("ports", "ports")):
+                    matrix = (jobs.get(name) or {}).get("strategy", {}).get("matrix")
+                    if matrix != f"${{{{ fromJSON(needs.context.outputs.{output}) }}}}":
+                        report(name, "platform", f"use context's authoritative `{output}` lanes")
+                if missing := {"native", "platform"} - set(needs_of(jobs.get("ports") or {})):
+                    report("ports", "order", f"must start after Linux; needs {sorted(missing)}")
                 if (jobs.get("context", {}).get("with") or {}).get("profile") != profile:
                     report("context", "profile", f"opt into {profile} explicitly")
                 if events != {"push", "pull_request", "workflow_dispatch"}:
