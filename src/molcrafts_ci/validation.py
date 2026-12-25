@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import platform
+import random
 import re
 import shlex
 import shutil
@@ -141,6 +142,20 @@ class Lock:
 
     def shared(self) -> None:
         self._take(shared=True)
+
+    def try_exclusive(self) -> bool:
+        """Take it exclusively if no other run holds it; if one does, let go."""
+        if os.name == "nt":
+            self.exclusive()
+            return True
+        import fcntl
+
+        try:
+            fcntl.flock(self.stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fcntl.flock(self.stream, fcntl.LOCK_UN)
+            return False
+        return True
 
     def _take(self, shared: bool) -> None:
         if os.name != "nt":
@@ -453,15 +468,19 @@ class Runner:
     def reuse(self, key: str, gate: dict, lock: Lock) -> dict | None:
         """The receipt of a matching success. With one the lock is shared, so that
         its artifacts stay; without one it is exclusive, to run the gate."""
-        lock.shared()  # waits for a run of the same key and takes its result
-        receipt = self.cached_receipt(key, gate)
-        if receipt is not None:
-            return receipt
-        lock.exclusive()
-        receipt = self.cached_receipt(key, gate)
-        if receipt is not None:
-            lock.shared()
-        return receipt
+        while True:
+            lock.shared()  # waits for a run of the same key and takes its result
+            receipt = self.cached_receipt(key, gate)
+            if receipt is not None:
+                return receipt
+            # Never wait for exclusive use: another run that finds nothing either may
+            # get it first, and then keeps the lock shared until its last gate ends.
+            if lock.try_exclusive():
+                receipt = self.cached_receipt(key, gate)
+                if receipt is not None:
+                    lock.shared()
+                return receipt
+            time.sleep(random.uniform(0.01, 0.1))
 
     def execute(
         self,
