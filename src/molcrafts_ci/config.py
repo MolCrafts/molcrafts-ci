@@ -179,7 +179,9 @@ class _Reader:
         if unknown:
             prefix = f"{where}." if where else ""
             raise self.fail(
-                prefix + unknown[0], f"unknown key (allowed: {', '.join(sorted(allowed))})"
+                prefix + unknown[0],
+                f"unknown key (allowed: {', '.join(sorted(allowed))}). "
+                "Correct? Then this molci is old: `uv tool upgrade molcrafts-ci`",
             )
 
     def table(self, data: dict[str, Any], key: str) -> dict[str, Any]:

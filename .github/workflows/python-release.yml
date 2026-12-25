@@ -4,7 +4,7 @@ name: python-release
 #
 #   jobs:
 #     build:
-#       uses: MolCrafts/molcrafts-ci/.github/workflows/python-release.yml@v0.3.0
+#       uses: MolCrafts/molcrafts-ci/.github/workflows/python-release.yml@v1
 #       permissions:
 #         contents: read
 #         actions: read
@@ -36,7 +36,7 @@ jobs:
       - uses: $/actions/setup-molci
 
       - name: Release checks
-        run: molci check --stage release --python 3.12
+        run: molci check --release --python 3.12
 
       - name: Build
         run: |

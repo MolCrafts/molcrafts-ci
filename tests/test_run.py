@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from molcrafts_ci import run
+from molcrafts_ci.cli import main
 from molcrafts_ci.config import ConfigError, parse
 from molcrafts_ci.run import run_checks, select
 
@@ -208,3 +209,17 @@ def test_red_master_reads_the_newest_finished_test_run(monkeypatch, conclusion, 
     done = subprocess.CompletedProcess([], 0, stdout=json.dumps(runs))
     monkeypatch.setattr(run.subprocess, "run", lambda *a, **k: done)
     assert run.red_master(Path()) == ("newest" if red else "")
+
+
+def test_check_release_runs_only_the_release_stage(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github/ci.toml").write_text(
+        """[check.normal]
+run = "touch normal"
+[check.published]
+stage = "release"
+run = "touch published"
+"""
+    )
+    assert main(["check", "--release", "--root", str(tmp_path)]) == 0
+    assert (tmp_path / "published").exists() and not (tmp_path / "normal").exists()

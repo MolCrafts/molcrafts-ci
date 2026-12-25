@@ -1,7 +1,6 @@
 name: setup-wasm
 description: >
-  Node, wasm-pack and the wasm-opt release the shared Rust/Python gate implementation pins (apt's
-  binaryen is too old for current rustc wasm). The Rust side is setup-rust:
+  Node, wasm-pack and wasm-opt (apt's binaryen is too old for current rustc wasm). The Rust side is setup-rust:
   rust-toolchain.toml carries the wasm32-unknown-unknown target.
 inputs:
   registry-url:
@@ -21,7 +20,7 @@ runs:
     - shell: bash
       run: |
         set -euo pipefail
-        VER=$(sed -n 's/^BINARYEN_VERSION=//p' "$GITHUB_ACTION_PATH/../../src/molcrafts_ci/checks/rust_python.sh")
+        VER=version_133
         curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${VER}/binaryen-${VER}-x86_64-linux.tar.gz" \
           | sudo tar -xz -C /usr/local --strip-components=1
         wasm-opt --version

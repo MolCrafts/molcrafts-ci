@@ -8,30 +8,18 @@ Run the same checks locally and on GitHub. Each MolCrafts project declares
 its checks once, selects a release of the shared runner and records results
 on the [dashboard](site). A failing job should tell you what to rerun locally.
 
-## Choose a CI release
-
-From a consumer checkout, use the new CLI after v0.3.0 is published.
-
-```bash
-molci partners pin-ci latest    # select the highest stable vX.Y.Z tag once
-molci partners pin-ci v0.3.0    # or select an exact published version
-git diff
-```
-
-The command updates shared workflow calls, composite actions, hooks,
-`CI_REF` and existing uv sources together. Review and commit the diff.
-An exact version stays in the files. Older commit pins still work while
-repositories migrate. Keep source commits in build records and lockfiles
-so every test result can be traced back to the code that ran.
-
 ## Which checks run?
 
-A commit checks its own files, a push runs the checks it affects, and master
-runs everything on every platform. `.github/ci.toml` lists the checks.
-See [the guide](docs/ci.md).
+| When | What | Where |
+| --- | --- | --- |
+| Commit | The file hooks, on the staged files | Your machine |
+| Push | The checks whose files changed, 5 minutes at most | Your machine |
+| Pull request from the same repository | Nothing: the push already ran it | |
+| Pull request from a fork | The push checks | GitHub, Linux |
+| `master` | Every check, on Linux, then on macOS and Windows | GitHub |
 
-Repositories that still set `CI_PROFILE` or call `context.yml` use the older
-scheme in [local-first.md](docs/local-first.md) until they are moved over.
+`.github/ci.toml` lists the checks. See [the guide](docs/ci.md), which also says
+how to move a repository to this scheme.
 
 ## Roadmap
 
@@ -42,24 +30,16 @@ See [the roadmap guide](docs/roadmap.md).
 ## Installing molcrafts-ci
 
 `molci` needs Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git.
-In a repository that pins molcrafts-ci, it is installed at the selected release
-and the hooks are installed by `molci` itself:
+Once per machine, then once per clone:
 
 ```bash
-uv tool install "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@$(sed -n 's/^CI_REF=//p' .github/partners.env)"
-molci doctor --install-hooks
+uv tool install "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@v1"
+uvx pre-commit install
 ```
 
-In a workflow, the `setup-molci` action puts the same release's `molci` on
-`PATH`:
-
-```yaml
-- uses: MolCrafts/molcrafts-ci/actions/setup-molci@v0.3.0
-```
-
-Tagged releases are published to PyPI as `molcrafts-ci`
-(`pip install molcrafts-ci`). The newest release there is 0.2.0, which
-precedes the profile commands; the source tree is at 0.3.0.
+`v1` is a branch: `uv tool upgrade molcrafts-ci` brings the newest version, and
+every repository follows it without a pin. An old commit of this repository keeps
+working for whoever still names it.
 
 ## Building from source
 
@@ -68,7 +48,7 @@ git clone https://github.com/MolCrafts/molcrafts-ci.git
 cd molcrafts-ci
 uv sync --locked --extra dev
 uv run --locked --extra dev pytest -q
-uv run --locked --extra dev molci check --stage pre-commit
+uvx pre-commit install
 ```
 
 The repository checks itself with its own [`.github/ci.toml`](.github/ci.toml):
@@ -87,146 +67,28 @@ npm --prefix site run build
 `data` branch, and the production build reads that branch at run time.
 `MOLCI_SITE_HOST` and `MOLCI_SITE_PORT` override the address.
 
-## Example
+## What is in it
 
-A repository that uses a profile carries two files. `.github/partners.env`
-names the profile, CI version and partner revisions. For example, after v0.3.0 ships:
-
-```ini
-SELF=molrs
-CI_PROFILE=rust-python
-MOLREC_REPOSITORY=MolCrafts/molrec
-MOLREC_REF=dev
-CI_REF=v0.3.0
-```
-
-`.pre-commit-config.yaml` takes both hooks from the same release:
-
-```yaml
-default_install_hook_types: [pre-commit, pre-push]
-repos:
-  - repo: https://github.com/MolCrafts/molcrafts-ci
-    rev: v0.3.0
-    hooks:
-      - id: molci-commit
-      - id: molci-push
-```
-
-The gates are then run by name. Each command prints `RUN`, `PASS`, `CACHED` or
-`FAIL` for every gate it selects, with the path of its log:
-
-```bash
-molci check            # the pre-commit gates
-molci verify           # every gate required before a push
-molci verify --full    # the same, ignoring cached results
-molci explain python   # what `python` selects and what is already cached
-molci run python       # one gate and the gates it depends on
-```
-
-## Capabilities
-
-- `molci` in a repository with a profile
-  - `doctor`: Checks the hooks, the pins and the tools of every gate and
-    reports the cache location; `--install-hooks` installs the pre-commit and
-    pre-push hooks
-  - `check`: Runs the gates of the pre-commit stage
-  - `verify`: Runs every pre-commit and pre-push gate that applies to the
-    platform; `--full` ignores cached results
-  - `run GATE`, `explain GATE`: Run, or report the selection for, one gate and
-    its dependencies
-  - `platform LANE`: Runs the gates of one platform lane, as the workflows do
-  - `hook --stage`: The entry point of the two git hooks
-  - `partners check`, `fetch`, `fetch-all`, `fetch-one`, `run --`: Verify,
-    check out and build inside the pinned partner layout
-  - `partners pin-ci VERSION`: Moves `CI_REF` and every shared action and workflow
-    reference to one published version
-- `molci` in a repository with `.github/ci.toml`
-  - `check`: Runs the named checks, or every check of a stage
-  - `plan`: Emits the job matrix of a CI run
-  - `partners`: Clones the repositories of the `[partners]` table
-  - `rust`: Installs the pinned Rust toolchains and lists the cargo workspaces
-  - `release-ready`: Requires a `v*` tag to equal the built version, to be on
-    `master` and to have passed `ci`
-  - `nightly`: Renames and versions the `[nightly]` package
-- Gate execution
-  - Gate graph: Stages `pre-commit`, `pre-push` and `measurement`,
-    dependencies between gates, operating-system and architecture
-    restrictions, and platform lanes
-  - Result reuse: A gate is skipped only when a successful receipt matches its
-    definition, the pins, the contents of its input files, its dependency
-    gates, the platform, the tool versions, the environment, the cargo and uv
-    configuration and the contents of the partner checkouts; receipts are not
-    used on GitHub Actions
-  - Artifacts: A wheel built by one gate is handed to the gates that test,
-    type-check and document it; a reused gate whose success leaves workspace
-    state behind (`restore` in the profile: the wheel installed in the
-    project environment) rebuilds that state from its verified artifacts
-  - Source integrity: A run is rejected when the source changes while it
-    executes, and the pre-push hook requires a clean tree whose `HEAD` is the
-    commit being pushed
-  - Failure classes: source or test failure, cancelled, missing local tool,
-    network or runner failure, dependency resolution failure
-  - Delegated execution: `MOLCRAFTS_HOOK_RUNNER` names a command, such as a
-    batch submitter, that runs the verification on another node
-- Profiles
-  - `rust-python`, for molpy: `workflows`, `fmt`, `ruff`, `os-cfg`,
-    `partners`, `clippy`, `doc`, `test`, `ffi`, `cxx`, `capi`, `python`,
-    `types`, `wasm`, `mrec`, `docs`, `package-crate`, `package-python`,
-    `package-wasm`, and the measurement gates `measure-rust` and
-    `measure-conformance`
-  - `cpp-python`, for Atomiverse: `style`, `workflows`, `pins`, `partners`,
-    `molpy-wheel`, `package`, `native-build`, `native`, `python`, `framework`,
-    `docs`, and the measurement gates `hf-build`, `benchmark-hf`,
-    `cuda-build`, `benchmark-report` and `cuda`
-  - `molpack`: `workflows`, `fmt`, `ruff`, `hygiene`, `partners`, `locks`,
-    `clippy`, `rust`, `molpy-wheel`, `molpack-wheel`, `python`, `types`,
-    `docs`
-  - `node-python`, for MolVis: `workflows`, `biome`, `guards`, `build`,
-    `typecheck`, `js`, `vsc-ext`, `python`, `docs`
-  - `node`, for molcrafts-ui: `workflows`, `build`, `typecheck`, `packages`
-  - `python`: `workflows`, `lint`, `verify`
-- Reusable workflows
-  - `context.yml`: The first job of a workflow; decides what the run
-    validates and publishes and emits the platform matrix of a profile
-  - `ci.yml`: Runs the checks of `.github/ci.toml`, one job per check and
-    platform, and one `result` job for branch rules
-  - `python-release.yml`: Runs the release-stage checks, builds the sdist and
-    wheel and verifies the tag
-  - `python-nightly.yml`: Builds the nightly package from `dev`
-- Actions
-  - Decisions: `ci-context`, `validation-plan`, `validation-result`,
-    `release-verify`
-  - Policy: `check-workflows`, which checks a repository's workflows against
-    the CI scheme: the `context` job, the `skip-pr` and `publish` conditions,
-    the concurrency block, pinned action references, job names and the
-    declared release targets
-  - Setup: `setup-molci`, `setup-python`, `setup-node`, `setup-rust`,
-    `setup-wasm`, `setup-cpp-python`, `setup-partners`
-  - Results: `report`, which writes test counts and coverage to the job
-    summary, and `submit`, which validates snapshots and publishes them
-- Snapshots
-  - Commands: `snapshot`, `validate-snapshot`, `ingest`, `report`
-  - Inputs: JUnit XML or a `cargo test` log for the `tests` record;
-    coverage.py JSON or an LCOV tracefile for the `coverage` record
-  - Manifest: record, source commit and workflow run, producer, profile,
-    tracking generation, and an observation identifier for benchmarks
-  - Storage: An immutable JSON file per snapshot and an index, on the `data`
-    branch of this repository
-  - Python interface: `Manifest`, `Source`, `Tracking`, `Snapshot`,
-    `SnapshotIndex`, `read_snapshot`, `write_snapshot`, `ingest_snapshot`
-- Dashboard
-  - Record tabs: tests, coverage, benchmark, regression, MolRec, conformance
-  - Views: project list, project overview with trends, one snapshot with its
-    commit, run, profile and producer, and an operations log
-  - A dedicated view for the `atomiverse.scientific-benchmark/1` payload
-  - Links of the form `#/<project>/<tab>?profile=&snapshot=`
-  - Light and dark themes
+- **Checks**: `molci push`, `check`, `plan`, `partners`, `rust`
+- **Releases**: `molci release-ready` requires a `v*` tag to equal the built version,
+  to be on `master` and to have passed there; `molci nightly` renames and versions a
+  nightly package
+- **Snapshots**: `molci snapshot`, `validate-snapshot`, `ingest`, `report` turn JUnit
+  XML, `cargo test` logs, coverage.py JSON and LCOV files into records on the `data`
+  branch
+- **Roadmap**: `molci roadmap`
+- **Reusable workflows**: `ci.yml`, `python-release.yml`, `python-nightly.yml`
+- **Actions**: `setup-molci`, `setup-python`, `setup-node`, `setup-rust`, `setup-wasm`,
+  `report`, `submit`
+- **Python interface**: `Manifest`, `Source`, `Tracking`, `Snapshot`, `SnapshotIndex`,
+  `read_snapshot`, `write_snapshot`, `ingest_snapshot`
+- **Dashboard** (`site`): tests, coverage, benchmarks and conformance of each project,
+  with trends
 
 ## Documentation
 
-- [`docs/local-first.md`](docs/local-first.md): The design of profile-based
-  verification: gates, receipts, partner pins, hook transport and the hosted
-  lanes
+- [`docs/ci.md`](docs/ci.md): When each check runs, and how to add one
+- [`docs/roadmap.md`](docs/roadmap.md): The capability map
 - [`docs/ui-packages.md`](docs/ui-packages.md): The user-interface packages
   vendored into the dashboard and how they are replaced
 - [`src/molcrafts_ci/config.py`](src/molcrafts_ci/config.py): The reference of
@@ -237,10 +99,7 @@ molci run python       # one gate and the gates it depends on
 
 ## Directory organization
 
-- [`src`](src): The Python packages `molcrafts_ci` (the command line, gate
-  runner, partner resolver, snapshot model and the check implementations
-  under `checks`) and `molci`, the short import name
-- [`profiles`](profiles): The gate registries, one YAML file per profile
+- [`src`](src): The Python packages `molcrafts_ci` and `molci`, the short import name
 - [`actions`](actions): The composite GitHub Actions
 - [`.github/workflows`](.github/workflows): The reusable workflows and this
   repository's own release workflow
@@ -252,11 +111,8 @@ molci run python       # one gate and the gates it depends on
 
 ## Contributing
 
-Changes are submitted as pull requests against the `dev` branch. The hooks in
-`.pre-commit-config.yaml` run `molci check` for the pre-commit and pre-push
-stages, and the `ci` workflow runs the same checks. A change to a profile,
-workflow or action reaches a consuming repository only when that repository
-moves its pin with `molci partners pin-ci`.
+Changes are submitted as pull requests against the `dev` branch. A change reaches
+the other repositories when `v1` moves: `git push origin origin/dev:v1`.
 
 ## License
 
