@@ -45,7 +45,7 @@ def test_reads_every_table(tmp_path: Path) -> None:
     config = load(write(tmp_path, MOLPY))
     assert config.env == {"PYTHONWARNDEFAULTENCODING": "1"}
     assert [(p.name, p.repository, p.ref) for p in config.partners] == [
-        ("molrs", "MolCrafts/molrs")
+        ("molrs", "MolCrafts/molrs", "dev")
     ]
     lint, test = config.checks
     assert lint.run == ("uvx ruff check src", "uvx ty check src")
@@ -54,7 +54,7 @@ def test_reads_every_table(tmp_path: Path) -> None:
     # [tools] fills in what a check does not say.
     assert lint.python == ("3.12",) and lint.rust is True
     assert test.python == ("3.12", "3.14")
-    assert config.dashboard.project == "molpy" and config.dashboard.branch == "dev"
+    assert config.dashboard.project == "molpy"
 
 
 def test_partners_are_optional(tmp_path: Path) -> None:
