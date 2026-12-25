@@ -2,7 +2,7 @@
  "v": 3,
  "createdOnFiles": {
   "v": 1,
-  "at": "2026-12-25T14:25:58Z"
+  "at": "2026-12-25T14:30:38Z"
  },
  "title": "MolCrafts roadmap widget",
  "launch": {
@@ -47,6 +47,14 @@
    "w": 880,
    "h": 90,
    "title": "README strip"
+  },
+  "ReadmeOnGitHub.dc.html": {
+   "x": 3320,
+   "y": 0,
+   "w": 960,
+   "h": 1960,
+   "title": "README on GitHub",
+   "is_interactive": true
   }
  },
  "order": [
@@ -54,7 +62,8 @@
   "DocsWidget.dc.html",
   "ReadmeDark.dc.html",
   "ReadmeLight.dc.html",
-  "Strip.dc.html"
+  "Strip.dc.html",
+  "ReadmeOnGitHub.dc.html"
  ],
  "notes": {},
  "designSystems": []

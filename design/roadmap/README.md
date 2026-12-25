@@ -9,4 +9,4 @@ node gen.mjs                                       # data.json -> svg/ and canva
 
 - `svg/map-*.svg`, `svg/readme-*.svg`, `svg/strip-*.svg` are plain shapes and text. Drag them into Figma to edit them.
 - `canvas/` holds the interactive page and the docs widget as design artboards.
-- GitHub removes scripts, iframes, styles and custom elements from a README, so a README shows `svg/readme-*.svg` inside a link to the interactive page.
+- `README-example.md` is the README part: the card, then one native `<details>` per chapter with the names as `<kbd>`. GitHub keeps all of it (checked with its markdown API) and switches the images with the color theme.

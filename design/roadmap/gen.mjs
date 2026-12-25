@@ -108,3 +108,30 @@ const B={'Main.dc.html':{x:0,y:0,w:1440,h:1660,title:'Roadmap page',expand:'fill
 fs.writeFileSync(P+'canvas.json',JSON.stringify({v:3,createdOnFiles:{v:1,at:new Date().toISOString().slice(0,19)+'Z'},title:'MolCrafts roadmap widget',launch:{view:'canvas'},pages:[],boards:B,order:Object.keys(B),notes:{},designSystems:[]},null,1))
 // The map alone, as plain shapes and text: drag it into Figma to go on editing there.
 for(const[n,t]of[['dark',dark],['light',light]])fs.writeFileSync(`svg/map-${n}.svg`,`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 760" width="900" height="760" font-family="Red Hat Display"><rect width="900" height="760" fill="${t.bg}"/>${petals(t,450,385,1,true).replace(/ class="p" style="[^"]*"/g,'')}</svg>`)
+// The README part below the card: native HTML only. A chapter is one <details>; its petal is unrolled into a line of dots.
+fs.mkdirSync('svg/chapters',{recursive:true})
+const gh={dark:{...dark,hole:'#0D1117'},light:{...light,hole:'#FFFFFF'}}
+const dot=(t,s,x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${s===3?'none':t.dots[s]}"${s===3?` stroke="${t.line}" stroke-width="1.5"`:''}/>`
+for(const[n,t]of Object.entries(gh)){
+  for(const c of data){const w=c.items.length*13;fs.writeFileSync(`svg/chapters/${c.id}-${n}.svg`,`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 14" width="${w}" height="14">${c.items.map((x,i)=>dot(t,x[1],6.5+i*13,7,4.6)).join('')}</svg>\n`)}
+  for(const s of[0,1,2,3])fs.writeFileSync(`svg/chapters/state-${s}-${n}.svg`,`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="14" height="14">${dot(t,s,7,7,5.2)}</svg>\n`)
+}
+const pic=(base,p,alt,w)=>`<picture><source media="(prefers-color-scheme: dark)" srcset="${base}${p}-dark.svg"><img src="${base}${p}-light.svg" alt="${esc(alt)}"${w?` width="${w}"`:''}></picture>`
+const PAGE='https://molcrafts.github.io/Atomiverse/roadmap/'
+const readme=base=>`<p align="center"><a href="${PAGE}">${pic(base,'readme',`Atomiverse roadmap: ${cnt[0]} of ${N} capabilities run on both CPU and CUDA`,'100%')}</a></p>
+
+`+data.map(c=>{const by=s=>c.items.filter(x=>x[1]===s);return`<details>
+<summary><b>${esc(c.name)}</b> &nbsp;<sub>${by(0).length} of ${c.items.length} on both backends</sub><br>${pic(base,'chapters/'+c.id,`${by(0).length} on both backends, ${by(1).length} on one, ${by(2).length} partial, ${by(3).length} not started`)}</summary>
+<br>
+${LAB.map((l,s)=>by(s).length?`<p>${pic(base,'chapters/state-'+s,'')} <b>${l}</b> <sub>${by(s).length}</sub></p>
+<p>${by(s).map(x=>`<kbd>${esc(x[0])}</kbd>`).join(' ')}</p>`:'').filter(Boolean).join('\n')}
+</details>`}).join('\n\n')+'\n'
+fs.writeFileSync('README-example.md',readme('svg/'))
+// The same README on the canvas, inside a GitHub-like page, to see the closed and open states.
+{
+  const t=gh.dark,row=c=>{const by=s=>c.items.filter(x=>x[1]===s);return`<details${c.id==='force-fields'?' open':''} style="padding: 9px 0; border-top: 1px solid #30363D"><summary style="cursor: pointer; line-height: 1.7"><b>${esc(c.name)}</b> &nbsp;<span style="font-size: 12px; color: #9DA7B3">${by(0).length} of ${c.items.length} on both backends</span><br><svg viewBox="0 0 ${c.items.length*13} 14" width="${c.items.length*13}" height="14" style="max-width: 100%" aria-hidden="true">${c.items.map((x,i)=>dot(t,x[1],6.5+i*13,7,4.6)).join('')}</svg></summary>${LAB.map((l,s)=>by(s).length?`<p style="margin: 14px 0 8px; display: flex; align-items: center; gap: 8px"><svg width="14" height="14" aria-hidden="true">${dot(t,s,7,7,5.2)}</svg><b>${l}</b><span style="font-size: 12px; color: #9DA7B3">${by(s).length}</span></p><p style="margin: 0; line-height: 1.9">${by(s).map(x=>`<kbd>${esc(x[0])}</kbd>`).join(' ')}</p>`:'').join('')}</details>`}
+  const body=`<div style="width: 960px; box-sizing: border-box; padding: 32px 40px 40px; background: #0D1117; color: #E6EDF3; font: 16px/1.5 -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">${card(t,true).replace(/<style>.*?<\/style>/,'').replace('width="880" height="440"','style="display: block; width: 100%; height: auto; margin-bottom: 18px"')}${data.map(row).join('')}</div>`.replace(/<(path|circle|rect)([^>]*)\/>/g,'<$1$2></$1>')
+  const kbd=`kbd{display:inline-block;padding:3px 6px;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#E6EDF3;vertical-align:middle;background:#151B23;border:1px solid #3D444D;border-radius:6px;box-shadow:inset 0 -1px 0 #3D444D}\n${css.replace(/@media.*$/,'')}\n`
+  fs.writeFileSync('canvas/ReadmeOnGitHub.dc.html',page('README on GitHub',{$preview:{width:960,height:1960}},body,'class Component extends DCLogic { renderVals() { return {}; } }',kbd))
+  const i=JSON.parse(fs.readFileSync('canvas/canvas.json'));i.boards['ReadmeOnGitHub.dc.html']={x:3320,y:0,w:960,h:1960,title:'README on GitHub',is_interactive:true};i.order=Object.keys(i.boards);fs.writeFileSync('canvas/canvas.json',JSON.stringify(i,null,1)+'\n')
+}
