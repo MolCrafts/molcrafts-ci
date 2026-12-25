@@ -19,6 +19,7 @@
                                            # (`*` also crosses folders; default: any)
     setup = "scripts/ci-setup.sh"          # GitHub only, before `run`
     timeout = 30                           # GitHub only: minutes
+    cache = ["build/ccache"]               # GitHub only: kept from run to run
     os = ["linux", "macos", "windows"]     # default: linux
     junit = ".ci-out/junit.xml"            # optional: summarised in the run
     cargo-test = ".ci-out/cargo-test.log"  # optional, instead of junit
@@ -78,6 +79,7 @@ class Check:
     paths: tuple[str, ...] = ()
     setup: str | None = None
     timeout: int = 30
+    cache: tuple[str, ...] = ()
     os: tuple[str, ...] = ("linux",)
     python: tuple[str, ...] = ()
     node: str | None = None
@@ -211,6 +213,11 @@ class _Reader:
             raise self.fail(key, 'must be a version or a list of versions, e.g. "3.12"')
         return tuple(items)
 
+    def paths(self, value: Any, key: str) -> tuple[str, ...]:
+        if not isinstance(value, list) or not all(isinstance(p, str) and p for p in value):
+            raise self.fail(key, 'must be a list of paths, e.g. ["src/*"]')
+        return tuple(value)
+
     def partner(self, name: str, spec: Any) -> Partner:
         key = f"partners.{name}"
         if not NAME.fullmatch(name):
@@ -228,7 +235,7 @@ class _Reader:
             spec,
             key,
             {"run", "stage", "os", "python", "node", "rust", "junit", "cargo-test", "coverage"}
-            | {"dashboard", "paths", "setup", "timeout"},
+            | {"dashboard", "paths", "setup", "timeout", "cache"},
         )
         run = spec.get("run")
         commands = [run] if isinstance(run, str) else run
@@ -241,9 +248,7 @@ class _Reader:
         stage = spec.get("stage", "push")
         if stage not in STAGES:
             raise self.fail(f"{key}.stage", f"must be one of {', '.join(STAGES)}")
-        paths = spec.get("paths", [])
-        if not isinstance(paths, list) or not all(isinstance(p, str) and p for p in paths):
-            raise self.fail(f"{key}.paths", 'must be a list of patterns, e.g. ["src/*"]')
+        paths = self.paths(spec.get("paths", []), f"{key}.paths")
         if paths and stage != "push":
             raise self.fail(f"{key}.paths", "only a push check is chosen by what changed")
         timeout = spec.get("timeout", 30)
@@ -269,6 +274,7 @@ class _Reader:
             paths=tuple(paths),
             setup=self.optional_str(spec.get("setup"), f"{key}.setup"),
             timeout=timeout,
+            cache=self.paths(spec.get("cache", []), f"{key}.cache"),
             os=tuple(dict.fromkeys(oses)),
             python=python,
             node=self.optional_str(spec.get("node"), f"{key}.node") or defaults["node"],
