@@ -75,6 +75,9 @@ Set up a machine once with
 `uv tool install "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@v1"`,
 and a clone once with `uvx pre-commit install`. Worktrees share the hooks.
 
+`v1` is a branch: a change here reaches every repository when it is moved,
+`git push origin origin/dev:v1`. Nothing else pins a version of molcrafts-ci.
+
 ## The push hook
 
 - A check that fails stops the push. Its last lines are printed; all output is in
