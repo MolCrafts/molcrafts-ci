@@ -435,7 +435,7 @@ def _card(data: dict[str, Any], theme: dict[str, Any]) -> str:
         f'<text x="40" y="176" font-size="104" font-weight="800" letter-spacing="-3">{count[0]}</text>'
         f'<g font-size="21" font-weight="700"><text x="44" y="212">of {len(items)} capabilities</text>'
         f'<text x="44" y="239">done on {html.escape(labels[0])}</text></g></g>{legend}'
-        f'<g transform="translate(588,222) scale(.67)">{_flower(data["chapters"], theme)}{symbol}</g></svg>\n'
+        f'<g transform="translate(580,226) scale(.64)">{_flower(data["chapters"], theme)}{symbol}</g></svg>\n'
     )
 
 

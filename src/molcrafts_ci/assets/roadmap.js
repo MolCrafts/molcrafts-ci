@@ -22,7 +22,7 @@ h3{margin:0;font-size:28px;line-height:1.15;font-weight:800}p{margin:0}
 button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:22px;background:none;color:inherit;font:inherit;font-size:15px;cursor:pointer}
 .chapters button{border-color:transparent;font-weight:700}button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button:focus-visible,input:focus-visible{outline:3px solid var(--d2);outline-offset:2px}
-input{width:100%;max-width:380px;height:48px;padding:0 18px;border:1.5px solid var(--line);border-radius:24px;background:var(--deep);color:inherit;font:inherit}
+input{width:100%;max-width:380px;height:48px;padding:0 18px;border:1.5px solid var(--line);border-radius:24px;background:var(--deep);color:inherit;font:inherit}input::placeholder{color:var(--soft);opacity:1}
 svg{display:block;width:100%;height:auto}button svg,h4 svg{width:14px;height:14px;flex:none}text{fill:var(--soft);font-size:15.5px}text.on{fill:var(--ink);font-weight:800}
 circle{stroke-width:1.7}.l0{fill:var(--d0);stroke:var(--d0)}.l1{fill:var(--d1);stroke:var(--d1)}.l2{fill:var(--d2);stroke:var(--d2)}.l3{fill:transparent;stroke:var(--line)}
 .map circle{cursor:pointer;transition:opacity .25s}.off{opacity:.13}.logo{fill:var(--ink)}
