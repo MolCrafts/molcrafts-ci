@@ -1,0 +1,118 @@
+"""`molci roadmap`: rows stay one line, done needs evidence, drawings follow the rows."""
+
+import json
+
+import pytest
+
+from molcrafts_ci import cli
+
+CHAPTER = """# Charges
+
+## 1. Atomic charges
+
+| Capability | CPU | CUDA | Notes |
+| ---------- | :-: | :--: | ----- |
+| Mulliken | ✓ | ✓ | |
+| NPA / Hirshfeld / RESP | ○ | ○ | a \\| b |
+| CM5 | — | — | not a capability here |
+
+<!-- made:start -->
+| Capability | CPU | CUDA | Notes |
+| --- | --- | --- | --- |
+| Lowdin | ◐ | ○ | generated |
+<!-- made:end -->
+
+## 2. Solvent
+
+| Capability | CPU | CUDA | Notes |
+| --- | --- | --- | --- |
+| Born <GB> | ✓ | ○ | |
+"""
+
+
+@pytest.fixture
+def repo(tmp_path):
+    folder = tmp_path / "docs/roadmap"
+    folder.mkdir(parents=True)
+    (folder / "charges.md").write_text(CHAPTER, encoding="utf-8")
+    (folder / "roadmap.toml").write_text(
+        'title = "Demo roadmap"\nurl = "https://example.org/map"\n', encoding="utf-8"
+    )
+    (tmp_path / "proof").mkdir()
+    return tmp_path
+
+
+def run(repo, *args):
+    return cli.main(["roadmap", *args, "--root", str(repo)])
+
+
+def chapter(repo):
+    return (repo / "docs/roadmap/charges.md").read_text("utf-8")
+
+
+def test_add_writes_one_open_line_and_only_once(repo, capsys):
+    add = ("add", "DDEC6 charges", "--chapter", "charges", "--section", "atomic")
+    assert run(repo, *add) == 0
+    first = chapter(repo)
+    assert run(repo, *add) == 0
+    records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["added"] for r in records] == [True, False]
+    assert chapter(repo) == first
+    assert set(first.split("\n")) - set(CHAPTER.split("\n")) == {"| DDEC6 charges | ○ | ○ |  |"}
+
+
+@pytest.mark.parametrize("name", ["Mullikens", "Hirshfeld charges"])
+def test_add_stops_at_a_similar_row(repo, capsys, name):
+    assert run(repo, "add", name, "--chapter", "charges", "--section", "atomic") == 2
+    assert "--new" in capsys.readouterr().err
+    assert chapter(repo) == CHAPTER
+
+
+def test_add_asks_for_the_section(repo, capsys):
+    assert run(repo, "add", "Voronoi", "--chapter", "charges") == 2
+    assert "Atomic charges; Solvent" in capsys.readouterr().err
+
+
+def test_mark_needs_evidence_and_links_it(repo, capsys):
+    assert run(repo, "mark", "Born <GB>", "cuda=done") == 2
+    assert run(repo, "mark", "Born <GB>", "cuda=done", "--evidence", "nowhere") == 2
+    assert chapter(repo) == CHAPTER
+    assert run(repo, "mark", "Born <GB>", "cuda=done", "--evidence", "proof") == 0
+    assert "| Born <GB> | ✓ | ✓ | [evidence](../../proof) |" in chapter(repo)
+    assert run(repo, "verify") == 0
+
+
+def test_mark_keeps_the_other_cells(repo):
+    assert run(repo, "mark", "charges/npa-hirshfeld-resp", "cpu=partial", "--note", "only NPA") == 0
+    assert "| NPA / Hirshfeld / RESP | ◐ | ○ | a \\| b only NPA |" in chapter(repo)
+
+
+@pytest.mark.parametrize(
+    "args", [("Mulliken", "cpu=open"), ("Lowdin", "cpu=partial"), ("Mulliken", "gpu=done")]
+)
+def test_mark_refuses(repo, args):
+    assert run(repo, "mark", *args) == 2
+    assert chapter(repo) == CHAPTER
+
+
+def test_verify_reports_duplicates_and_unknown_marks(repo, capsys):
+    path = repo / "docs/roadmap/charges.md"
+    path.write_text(CHAPTER + "| born GB | yes | ○ | |\n", encoding="utf-8")
+    assert run(repo, "verify") == 1
+    said = capsys.readouterr().out
+    assert "there twice" in said and "'yes'" in said
+
+
+def test_render_draws_every_row_and_fills_the_readme(repo):
+    readme = repo / "README.md"
+    readme.write_text(
+        "top\n<!-- roadmap:start -->\nold\n<!-- roadmap:end -->\nend\n", encoding="utf-8"
+    )
+    assert run(repo, "render", "--out", str(repo / "out"), "--readme", str(readme)) == 0
+    data = json.loads((repo / "out/roadmap.json").read_text("utf-8"))
+    levels = {i["name"]: i["level"] for c in data["chapters"] for i in c["items"]}
+    assert levels == {"Mulliken": 0, "Born <GB>": 1, "Lowdin": 2, "NPA / Hirshfeld / RESP": 3}
+    assert (repo / "out/card-dark.svg").read_text("utf-8").count('r="6"') == 4
+    text = readme.read_text("utf-8")
+    assert text.startswith("top\n") and text.endswith("\nend\n") and "old" not in text
+    assert "<kbd>Born &lt;GB&gt;</kbd>" in text and "https://example.org/map/card-dark.svg" in text

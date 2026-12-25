@@ -37,6 +37,12 @@ For the reusable `ci.yml` workflow, `.github/ci.toml` defines the checks.
 Repositories using `CI_PROFILE` select their own platform lanes through
 `context.yml`. Release verification still requires the exact tested source.
 
+## Roadmap
+
+`molci roadmap` keeps a repository's capability rows and draws them as a map for
+the README and the manual. Agents add and mark rows with one command.
+See [the roadmap guide](docs/roadmap.md).
+
 ## Installing molcrafts-ci
 
 `molci` needs Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git.
