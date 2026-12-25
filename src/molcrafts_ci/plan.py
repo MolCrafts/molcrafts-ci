@@ -4,13 +4,16 @@ The rules, in full:
 
 - A pull request inside a fork is skipped: the push to that fork already ran
   every check.
-- A push to a feature branch of MolCrafts runs the first leg of pre-commit
-  checks, falling back to one leg per check if none exist. Every other run (dev, master, tags, pull
-  requests, forks, dispatches) runs every leg.
+- The local hooks test on Linux and record the commits that passed
+  (molcrafts_ci/verified.py). A pull request with that record is skipped, as is
+  a push to MolCrafts that is not to master or a tag.
+- macOS and Windows run on master (and its tags) only. Pull requests without a
+  record, forks and dispatches are tested on Linux.
 - Each OS runs the first Python of a check; any further Python runs on the
   first OS only.
 - A push to the `[dashboard]` branch on MolCrafts publishes what each check
-  with a `dashboard` record measured, from its first leg.
+  with a `dashboard` record measured, from its first leg; off master it runs
+  those legs only.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from typing import Any
 from molcrafts_ci.config import OSES, Check, Config
 
 UPSTREAM_OWNER = "MolCrafts"
-INTEGRATION_BRANCHES = ("refs/heads/dev", "refs/heads/master", "refs/heads/main")
+MASTER_BRANCHES = ("refs/heads/master", "refs/heads/main")
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,7 @@ class Event:
     name: str
     ref: str
     pr_head: str = ""
+    verified: bool = False  # the head of the pull request passed the local hooks
 
     @property
     def upstream(self) -> bool:
@@ -44,29 +48,31 @@ class Event:
         return self.name == "pull_request" and self.pr_head == self.repository and not self.upstream
 
     @property
-    def feature_push(self) -> bool:
-        integration = self.ref in INTEGRATION_BRANCHES or self.ref.startswith("refs/tags/")
-        return self.upstream and self.name == "push" and not integration
+    def every_os(self) -> bool:
+        return self.ref in MASTER_BRANCHES or self.ref.startswith("refs/tags/")
+
+    @property
+    def quiet_push(self) -> bool:
+        """A push whose commits are tested by the local hooks and pull requests."""
+        return self.upstream and self.name == "push" and not self.every_os
 
 
 def legs(config: Config, event: Event, *, stages: tuple[str, ...]) -> list[dict[str, Any]]:
     """The matrix rows for the `check` job: one per check, OS and Python."""
-    if event.fork_pull_request:
+    if event.fork_pull_request or event.verified:
         return []
     rows: list[dict[str, Any]] = []
     publishing = _publishing(config, event)
-    if (
-        event.feature_push
-        and "pre-commit" in stages
-        and any(check.stage == "pre-commit" for check in config.checks)
-    ):
-        stages = ("pre-commit",)
+    if event.quiet_push and not publishing:
+        return []
     for check in config.checks:
         if check.stage not in stages:
             continue
         expanded = _expand(check)
-        if event.feature_push:
-            expanded = expanded[:1]
+        if not event.every_os:
+            expanded = [leg for leg in expanded if leg[0] == "linux"]
+        if event.quiet_push:
+            expanded = expanded[:1] if check.dashboard else []
         for i, (os_name, python) in enumerate(expanded):
             rows.append(_row(config, check, os_name, python, dashboard=publishing and i == 0))
     return rows

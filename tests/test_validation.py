@@ -499,12 +499,17 @@ def test_result_expects_a_job_without_lanes_to_be_skipped():
     check = result_action().check
     assert check(result_needs(matrix="")) == []
     assert check(result_needs(ports="")) == []
-    assert check(result_needs(matrix="", ports=""))
+    assert check(result_needs(matrix="", ports="")) == []  # a pull request: native alone
+    needs = result_needs(matrix="", ports="")
+    needs["context"]["outputs"]["native"] = "false"
+    needs["native"]["result"] = "skipped"
+    assert check(needs)
     needs = result_needs(matrix="")
     needs["platform"]["result"] = "failure"
     assert check(needs)
 
 
+@pytest.mark.parametrize("master", ["true", "false"])
 @pytest.mark.parametrize(
     "profile,native,linux,ports",
     [
@@ -515,14 +520,15 @@ def test_result_expects_a_job_without_lanes_to_be_skipped():
         ("molpack", "true", [], ["macos", "windows"]),
     ],
 )
-def test_plan_separates_linux_from_the_lanes_that_wait_for_it(
-    tmp_path, profile, native, linux, ports
+def test_plan_separates_linux_from_the_lanes_of_master(
+    tmp_path, profile, native, linux, ports, master
 ):
     action = Path(__file__).parents[1] / "actions/validation-plan"
     step = yaml.safe_load((action / "action.yml").read_text(encoding="utf-8"))["runs"]["steps"][0]
     out = tmp_path / "output"
     env = os.environ | {
         "NATIVE": native,
+        "MASTER": master,
         "PROFILE": profile,
         "GITHUB_ACTION_PATH": str(action),
         "GITHUB_OUTPUT": str(out),
@@ -533,7 +539,8 @@ def test_plan_separates_linux_from_the_lanes_that_wait_for_it(
     def lanes(text):
         return [row["lane"] for row in json.loads(text)["include"]] if text else []
 
-    assert (lanes(got["matrix"]), lanes(got["ports"])) == (linux, ports)
+    assert lanes(got["matrix"]) == linux
+    assert lanes(got["ports"]) == (ports if master == "true" else [])
 
 
 def test_full_failure_revokes_an_existing_success(repo, config):

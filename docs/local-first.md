@@ -52,16 +52,39 @@ submitted snapshot. The execution node resolves the pinned CI implementation,
 computes its own environment keys and writes a completed receipt. Submission
 alone is not validation. Real Slurm integration must be exercised on the site.
 
-External PRs, Dependabot and master pushes run independent native validation
-plus platform lanes. Roy-Kid/molpy:dev PRs authored by Roy-Kid and targeting
-upstream dev run every platform lane; the identity comes from GitHub event
-metadata. Dev pushes run platform integration. Fork pushes compile nothing. Required jobs must explicitly succeed for `test / result`.
+The local hooks test on Linux; GitHub tests what they cannot.
 
-Linux goes first. macOS and Windows lanes are a second job, `ports`, that starts
-only after every Linux job passed; when Linux fails they are skipped and
-`test / result` is red. The `order` rule of `check-workflows` holds every
-repository to this, in test, nightly and release workflows. The two jobs share
-their steps through a YAML anchor (`steps: &steps`, `steps: *steps`).
+| When | Local hooks | GitHub |
+| --- | --- | --- |
+| commit, push | every Linux check | nothing |
+| pull request with a record | | `context` and `result`, seconds |
+| pull request without one | | every Linux check |
+| push to dev | | nothing |
+| push to master | | Linux, then macOS and Windows |
+
+The record is `refs/molci/<commit>`. The last pre-push hook, `molci-verified`,
+pushes it when every hook before it passed (`fail_fast: true`), nothing was
+skipped with `SKIP`, the tree is clean and the pushed commit is checked out. A
+fork, Dependabot, a clone without hooks and `git push --no-verify` leave no
+record, so GitHub tests those pull requests itself. `test / result` stays the
+required check in every case.
+
+```yaml
+default_install_hook_types: [pre-commit, pre-push]
+fail_fast: true
+repos:
+  # ... the hooks that test ...
+  - repo: https://github.com/MolCrafts/molcrafts-ci
+    rev: <CI_REF>
+    hooks:
+      - id: molci-verified   # last
+```
+
+On master, macOS and Windows are a second job, `ports`, that starts only after
+every Linux job passed; when Linux fails they are skipped and `test / result` is
+red. The `order` rule of `check-workflows` holds every repository to this;
+nightly and release builds keep the same order. The two jobs share their steps
+through a YAML anchor (`steps: &steps`, `steps: *steps`).
 
 Release evidence must come from the exact upstream master commit and one
 successful workflow attempt. Untrusted tests use hosted runners and read-only

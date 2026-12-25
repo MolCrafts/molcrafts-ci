@@ -41,7 +41,8 @@ scheme (Revisions 2-4), the ones a reviewer cannot be trusted to see:
                require
   order        macOS and Windows start after Linux passed: no job mixes them
                with Linux in one matrix; in test.yml such a job needs every
-               Linux job, elsewhere the Linux job that runs the same steps
+               Linux job and runs on master only, elsewhere it needs the
+               Linux job that runs the same steps
   release      every upload goes to a target .github/release.toml declares
                (molcrafts_ci/release.py: pypi, npm, crates-io,
                vscode-marketplace, github-release, github-pages,
@@ -138,6 +139,7 @@ SKIP_PR = "needs.context.outputs.skip-pr != 'true'"
 PUBLISH = "needs.context.outputs.publish == 'true'"
 UPSTREAM = "needs.context.outputs.upstream == 'true'"
 NIGHTLY = "needs.context.outputs.nightly == 'true'"
+MASTER = "github.ref == 'refs/heads/master'"
 DEPLOY = "needs.context.outputs.deploy == 'true'"
 # Conjuncts that already keep a job off an in-fork pull request: skip-pr is
 # only ever true on a pull_request event, and outside MolCrafts for every
@@ -514,7 +516,15 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
         got = {str(k): str(v) for k, v in (ctx.get("outputs") or {}).items()}
         # Existing pinned actions expose the original five outputs. New consumers
         # use the reusable workflow and inherit its complete output contract.
-        required = want.keys() - {"nightly", "source-ref", "deploy", "intent", "validate", "native"}
+        required = want.keys() - {
+            "nightly",
+            "source-ref",
+            "deploy",
+            "intent",
+            "validate",
+            "native",
+            "verified",
+        }
         for name in sorted(required - got.keys()) if not shared_context else []:
             report("context", "context", f"does not map the output `{name}: {want[name]}`")
         for name in sorted(got.keys() - want.keys() - ({"matrix"} if stem == "context" else set())):
@@ -584,6 +594,9 @@ def check_workflow(path: Path, root: Path) -> list[Violation]:
         }
         if missing := sorted(before - needs_all(job_id)):
             report(job_id, "order", f"must start after Linux passed; add {missing} to its `needs`")
+
+        if stem == "test" and not requires(jobs[job_id].get("if"), MASTER):
+            report(job_id, "order", f"runs on master only; add `{MASTER}` to its `if`")
 
     # skip-pr: transitive skipping, unless always()/cancelled() overrides it.
     if not native_profile and events & PR_EVENTS and "context" in jobs:

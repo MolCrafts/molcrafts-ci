@@ -35,7 +35,17 @@ SCRIPT = Path(__file__).parents[1] / "actions/ci-context/context.sh"
             False,
             False,
         ),
-        ("MolCrafts/molpy", "push", "refs/heads/dev", "", "integration", True, False, False),
+        # Tested by the local hooks and the pull request that brought it.
+        (
+            "MolCrafts/molpy",
+            "push",
+            "refs/heads/dev",
+            "",
+            "fork-development",
+            False,
+            False,
+            False,
+        ),
         ("MolCrafts/molpy", "push", "refs/heads/master", "", "integration", True, True, False),
         (
             "MolCrafts/molpy",

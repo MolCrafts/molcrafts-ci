@@ -1,6 +1,8 @@
 # The checks of .github/ci.toml, by stage: `pre-commit` ones on every commit,
-# `pre-push` ones before a push. CI runs all of them.
+# `pre-push` ones before a push. GitHub tests a pull request only
+# when the last hook left no record that they passed.
 default_install_hook_types: [pre-commit, pre-push]
+fail_fast: true
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -30,4 +32,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        stages: [pre-push]
+      - id: molci-verified
+        name: Record the verified commit
+        entry: uv run --locked --extra dev molci verified
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
         stages: [pre-push]

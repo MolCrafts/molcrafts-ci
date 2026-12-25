@@ -37,7 +37,7 @@ def test_table_covers_every_kind_of_run() -> None:
     assert [c["case"] for c in CASES if c["expect"]["publish"] == "true"] == ["upstream tag"]
     names = {c["case"] for c in CASES}
     assert {"fork tag", "upstream master push", "upstream dispatch on a tag"} <= names
-    # skip-pr: inside a fork, and upstream only for an integration-branch head.
+    # skip-pr: inside a fork, a push that is not to master, and the release pull request.
     skipped = {c["case"] for c in CASES if c["expect"]["skip-pr"] == "true"}
     assert {"in-fork pull request", "upstream release pull request"} <= skipped
     assert not {"upstream Dependabot pull request", "pull request from a fork"} & skipped
@@ -89,6 +89,7 @@ def test_case(tmp_path: Path, case: dict) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert outputs(tmp_path) == {
         **case["expect"],
+        "verified": "false",
         "intent": "integration",
         "validate": "true",
         "native": "true",
@@ -237,16 +238,16 @@ def test_skip_pr(tmp_path: Path, owner: str, head: str, head_ref: str, skip: str
     assert outputs(tmp_path)["skip-pr"] == skip
 
 
-def test_a_push_of_an_integration_branch_is_never_skipped(tmp_path: Path) -> None:
+def test_a_push_to_master_is_never_skipped(tmp_path: Path) -> None:
     # A head ref and repository alone, without pull_request, skip nothing.
     proc = run(
         tmp_path,
         owner="MolCrafts",
         repository="MolCrafts/molpy",
         event="push",
-        ref="refs/heads/dev",
+        ref="refs/heads/master",
         pr_head="MolCrafts/molpy",
-        pr_head_ref="dev",
+        pr_head_ref="master",
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert outputs(tmp_path)["skip-pr"] == "false"

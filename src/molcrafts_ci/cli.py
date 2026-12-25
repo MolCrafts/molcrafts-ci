@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from molcrafts_ci import config as ci_config
-from molcrafts_ci import plan, release, run, workspace
+from molcrafts_ci import plan, release, run, verified, workspace
 from molcrafts_ci.manifest import Manifest, Tracking
 from molcrafts_ci.persist import SnapshotIndex, ingest_snapshot, read_snapshot
 from molcrafts_ci.producers import (
@@ -180,17 +180,23 @@ def _cmd_plan(args: argparse.Namespace) -> int:
 def _github_event() -> plan.Event:
     env = os.environ
     pr_head = ""
+    passed = False
     event_path = env.get("GITHUB_EVENT_PATH")
     if event_path and Path(event_path).is_file():
         payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
         head = (payload.get("pull_request") or {}).get("head") or {}
         pr_head = ((head.get("repo") or {}).get("full_name")) or ""
+        if head.get("sha"):
+            server = env.get("GITHUB_SERVER_URL", "https://github.com")
+            remote = f"{server}/{env.get('GITHUB_REPOSITORY', '')}"
+            passed = verified.recorded(remote, head["sha"])
     return plan.Event(
         owner=env.get("GITHUB_REPOSITORY_OWNER", ""),
         repository=env.get("GITHUB_REPOSITORY", ""),
         name=env.get("GITHUB_EVENT_NAME", ""),
         ref=env.get("GITHUB_REF", ""),
         pr_head=pr_head,
+        verified=passed,
     )
 
 
@@ -269,6 +275,10 @@ def main(argv: list[str] | None = None) -> int:
         return validation.main(argv)
     parser = argparse.ArgumentParser(prog="molci")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_ve = sub.add_parser("verified", help="Last pre-push hook: record that the commit passed")
+    p_ve.add_argument("--root", default=".")
+    p_ve.set_defaults(func=lambda args: verified.record(Path(args.root)))
 
     sub.add_parser("roadmap", help="Find, add and mark capability rows, and draw the roadmap")
 

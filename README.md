@@ -30,11 +30,16 @@ so every test result can be traced back to the code that ran.
 
 For the reusable `ci.yml` workflow, `.github/ci.toml` defines the checks.
 
-| Event | Checks |
+| Event | Checks on GitHub |
 | --- | --- |
-| MolCrafts feature push | First leg of each pre-commit check. If none exist, first leg of each check. |
-| Pull request to MolCrafts, integration push, manual run | Full matrix |
-| Fork push | Full matrix, reused for pull requests within that fork |
+| Push to master, tag | Linux, then macOS and Windows |
+| Pull request whose head passed the local hooks | None |
+| Any other pull request, manual run | Linux |
+| Push to dev or a feature branch of MolCrafts | None |
+| Fork push | Linux, reused for pull requests within that fork |
+
+The local hooks run every Linux check before a push and record the commits that
+passed. See [local verification](docs/local-first.md).
 
 Repositories using `CI_PROFILE` select their own platform lanes through
 `context.yml`. Release verification still requires the exact tested source.

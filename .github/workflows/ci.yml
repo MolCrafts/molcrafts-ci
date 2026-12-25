@@ -131,7 +131,8 @@ jobs:
           upload-artifact: "false"
           ssh-key: ${{ secrets.MOLCRAFTS_CI_SSH_KEY }}
 
-  # The same checks on macOS and Windows, once every Linux check passed.
+  # The same checks on macOS and Windows, on master only (molci plan), once
+  # every Linux check passed.
   ports:
     name: ${{ matrix.name }}
     needs: [plan, check]

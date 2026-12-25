@@ -11,7 +11,7 @@ on:
         description: Linux lanes of the profile; empty when the native job covers them
         value: ${{ jobs.context.outputs.matrix }}
       ports:
-        description: macOS and Windows lanes; they start after the Linux jobs passed
+        description: macOS and Windows lanes, after the Linux jobs; empty except on master
         value: ${{ jobs.context.outputs.ports }}
       intent:
         value: ${{ jobs.context.outputs.intent }}
@@ -27,6 +27,9 @@ on:
         value: ${{ jobs.context.outputs.integration }}
       skip-pr:
         value: ${{ jobs.context.outputs.skip-pr }}
+      verified:
+        description: The pull request's head passed the local hooks
+        value: ${{ jobs.context.outputs.verified }}
       publish:
         value: ${{ jobs.context.outputs.publish }}
       nightly:
@@ -58,6 +61,7 @@ jobs:
       upstream: ${{ steps.context.outputs.upstream }}
       integration: ${{ steps.context.outputs.integration }}
       skip-pr: ${{ steps.context.outputs.skip-pr }}
+      verified: ${{ steps.context.outputs.verified }}
       publish: ${{ steps.context.outputs.publish }}
       nightly: ${{ steps.context.outputs.nightly }}
       deploy: ${{ steps.context.outputs.deploy }}
