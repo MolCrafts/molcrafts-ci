@@ -1,10 +1,12 @@
 """`molci roadmap`: rows stay one line, done needs evidence, drawings follow the rows."""
 
 import json
+import re
 
 import pytest
 
 from molcrafts_ci import cli
+from molcrafts_ci.roadmap.drawing import Theme, arrange
 
 CHAPTER = """# Charges
 
@@ -154,3 +156,48 @@ def test_render_draws_every_row_and_fills_the_readme(repo):
     text = readme.read_text("utf-8")
     assert text.startswith("top\n") and text.endswith("\nend\n") and "old" not in text
     assert "<kbd>Born &lt;GB&gt;</kbd>" in text and "https://example.org/map/card-dark.svg" in text
+
+
+def test_the_flower_stays_on_its_card_and_no_name_covers_a_dot():
+    # The sizes of the chapters of Atomiverse, where a fixed scale cut off the longest petals.
+    sizes = (93, 35, 49, 59, 136, 29, 79, 37, 24, 5, 42, 51, 17)
+    chapters = [
+        {"name": f"Chapter number {i}", "items": [{"level": 0} for _ in range(size)]}
+        for i, size in enumerate(sizes)
+    ]
+    data = {
+        "title": "T",
+        "labels": ["A", "B", "C", "D"],
+        "symbol": None,
+        "box": arrange(chapters),
+        "chapters": chapters,
+    }
+    card = Theme.light("#082E85").card(data)
+    x, y, scale = map(
+        float, re.search(r"translate\(([\d.-]+),([\d.-]+)\) scale\(([\d.]+)\)", card).groups()
+    )
+    left, top, width, height = data["box"]
+    dots = [item["at"] for chapter in chapters for item in chapter["items"]]
+    assert len({tuple(dot) for dot in dots}) == sum(sizes)
+    assert all(
+        left <= a - 6 and a + 6 <= left + width and top <= b - 6 and b + 6 <= top + height
+        for a, b in dots
+    )
+    assert x + scale * left > 340 and x + scale * (left + width) < 880
+    assert y + scale * top > 0 and y + scale * (top + height) < 440
+    for chapter in chapters:
+        begin, base, side = chapter["label"]
+        wide = 0.6 * 19 * len(chapter["name"])
+        begin -= {"start": 0, "middle": wide / 2, "end": wide}[side]
+        assert not [a for a, b in dots if begin < a < begin + wide and base - 15 < b < base + 5]
+
+
+def test_every_line_of_dots_has_one_size():
+    pictures = [Theme.dark("#082E85").strip([0] * count) for count in (1, 79, 80, 400)]
+    assert {re.search(r'width="(\d+)"', picture)[1] for picture in pictures} == {"830"}
+    assert [re.search(r'height="(\d+)"', picture)[1] for picture in pictures] == [
+        "11",
+        "11",
+        "21",
+        "63",
+    ]

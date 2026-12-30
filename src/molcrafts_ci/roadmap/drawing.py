@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import itertools
 import json
 import math
 import re
@@ -22,8 +23,61 @@ MOTION = (
 )
 
 
+STEP, LABEL = 17, 19  # of the flower: between two dots, and the font size of the names
+# Of the lines of dots: one line is as wide as a README on GitHub, 830 pixels.
+PITCH, PER_LINE = 10.5, 79
+
+
 def _count(items: Sequence[dict[str, Any]]) -> list[int]:
     return [sum(i["level"] == level for i in items) for level in range(4)]
+
+
+def arrange(chapters: Sequence[dict[str, Any]]) -> list[float]:
+    """Give each dot and name its place in the flower, and return the box around all of them.
+
+    One petal per chapter, one dot per capability, the most finished nearest the centre. A petal with more dots is
+    wider and longer. A name stands at the end of its petal, clear of all dots and other names.
+    """
+    share = [math.sqrt(len(chapter["items"])) for chapter in chapters]
+    turn, middle = 2 * math.pi / sum(share), -math.pi / 2 - math.pi * share[0] / sum(share)
+    taken: list[tuple[float, float, float, float]] = []  # left, top, right, bottom
+    ends = []
+    for chapter, part in zip(chapters, share, strict=True):
+        middle += turn * part / 2
+        items, radius, start = chapter["items"], max(100.0, 8 * len(chapters)), 0
+        while start < len(items):
+            ring = items[start : start + int(max(0, radius * turn * part - 1.2 * STEP) / STEP) + 1]
+            for j, item in enumerate(ring):
+                angle = middle + (j - (len(ring) - 1) / 2) * STEP / radius
+                x, y = item["at"] = [
+                    round(radius * math.cos(angle), 1),
+                    round(radius * math.sin(angle), 1),
+                ]
+                taken.append((x - 7, y - 7, x + 7, y + 7))
+            start += len(ring)
+            radius += STEP
+        ends.append((middle, radius + 6))
+        middle += turn * part / 2
+    for chapter, (angle, radius) in zip(chapters, ends, strict=True):
+        cos, sin = math.cos(angle), math.sin(angle)
+        wide = 0.6 * LABEL * len(chapter["name"])
+        sides = sorted(
+            {"start": 0.0, "middle": wide / 2, "end": wide}.items(),
+            key=lambda s: abs(s[1] / wide - (1 - cos) / 2),
+        )
+        for out, (side, before) in ((out, side) for out in itertools.count(0, 4) for side in sides):
+            x, y = (radius + out) * cos - before, (radius + out) * sin + 5 + 9 * sin
+            chapter["label"] = [round(x + before, 1), round(y, 1), side]
+            box = (x, y - 0.8 * LABEL, x + wide, y + 0.3 * LABEL)
+            if not any(
+                box[0] < o[2] and o[0] < box[2] and box[1] < o[3] and o[1] < box[3] for o in taken
+            ):
+                break
+        taken.append(box)
+    left, top, right, bottom = zip(*taken, strict=True)
+    return [
+        round(v, 1) for v in (min(left), min(top), max(right) - min(left), max(bottom) - min(top))
+    ]
 
 
 @dataclass(frozen=True)
@@ -52,36 +106,28 @@ class Theme:
         )
         return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" {paint}/>'
 
-    def strip(self, levels: Sequence[int]) -> str:
-        """One line of dots."""
-        dots = "".join(self.dot(level, 6.5 + 13 * n, 7, 4.6) for n, level in enumerate(levels))
-        width = 13 * len(levels)
-        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 14" width="{width}" height="14">{dots}</svg>\n'
+    def strip(self, levels: Sequence[int], line: int = PER_LINE) -> str:
+        """Lines of dots. Every picture is as wide as a full line, so that a page scales the dots of all alike."""
+        dots = "".join(
+            self.dot(level, PITCH * (n % line + 0.5), PITCH * (n // line + 0.5), 3.7)
+            for n, level in enumerate(levels)
+        )
+        width, height = math.ceil(PITCH * line), math.ceil(PITCH * math.ceil(len(levels) / line))
+        size = f'viewBox="0 0 {width} {height}" width="{width}" height="{height}"'
+        return f'<svg xmlns="http://www.w3.org/2000/svg" {size}>{dots}</svg>\n'
 
     def flower(self, chapters: Sequence[dict[str, Any]]) -> str:
-        """One petal per chapter, one dot per capability, the most finished nearest the centre."""
-        return "".join(self._petal(chapters, i) for i in range(len(chapters)))
-
-    def _petal(self, chapters: Sequence[dict[str, Any]], i: int) -> str:
-        chapter, turn, step = chapters[i], 2 * math.pi / len(chapters), 17
-        middle, width = turn * i - math.pi / 2, turn - math.radians(6)
-        items, radius, dots = list(chapter["items"]), max(100.0, 8 * len(chapters)), []
-        while items:
-            room = int(radius * width / step) + 1
-            ring, items = items[:room], items[room:]
-            for j, item in enumerate(ring):
-                angle = middle + (j - (len(ring) - 1) / 2) * step / radius
-                x, y = radius * math.cos(angle), radius * math.sin(angle)
-                dots.append(self.dot(item["level"], x, y, 6))
-            radius += step
-        cos, sin = math.cos(middle), math.sin(middle)
-        side = "start" if cos > 0.2 else "end" if cos < -0.2 else "middle"
-        drop = 14 if sin > 0.5 else -4 if sin < -0.5 else 5
-        return (
-            f'<g class="p" style="animation-delay:{i / 2}s">{"".join(dots)}</g>'
-            f'<text x="{(radius + 6) * cos:.1f}" y="{(radius + 6) * sin + drop:.1f}" text-anchor="{side}" '
-            f'fill="{self.soft}" font-size="19" font-weight="600">{html.escape(chapter["name"])}</text>'
-        )
+        """The petals where arrange() puts them."""
+        petals = []
+        for i, chapter in enumerate(chapters):
+            dots = "".join(self.dot(item["level"], *item["at"], 6) for item in chapter["items"])
+            x, y, anchor = chapter["label"]
+            petals.append(
+                f'<g class="p" style="animation-delay:{i / 2}s">{dots}</g>'
+                f'<text x="{x}" y="{y}" text-anchor="{anchor}" '
+                f'fill="{self.soft}" font-size="{LABEL}" font-weight="600">{html.escape(chapter["name"])}</text>'
+            )
+        return "".join(petals)
 
     def legend(self, count: Sequence[int], labels: Sequence[str]) -> str:
         return "".join(
@@ -106,6 +152,9 @@ class Theme:
         """The map: how much is done, and the flower."""
         items = [i for c in data["chapters"] for i in c["items"]]
         count, labels = _count(items), data["labels"]
+        x, y, w, h = data["box"]
+        scale = min(516 / w, 404 / h, 0.8)  # the room to the right of the numbers
+        place = f"translate({603 - scale * (x + w / 2):.1f},{220 - scale * (y + h / 2):.1f}) scale({scale:.3f})"
         say = f"{data['title']}: {count[0]} of {len(items)} capabilities are done on {labels[0]}"
         return (
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" '
@@ -115,7 +164,7 @@ class Theme:
             f'<text x="40" y="176" font-size="104" font-weight="800" letter-spacing="-3">{count[0]}</text>'
             f'<g font-size="21" font-weight="700"><text x="44" y="212">of {len(items)} capabilities</text>'
             f'<text x="44" y="239">done on {html.escape(labels[0])}</text></g></g>{self.legend(count, labels)}'
-            f'<g transform="translate(580,226) scale(.64)">{self.flower(data["chapters"])}{self.symbol(data["symbol"])}</g></svg>\n'
+            f'<g transform="{place}">{self.flower(data["chapters"])}{self.symbol(data["symbol"])}</g></svg>\n'
         )
 
 
@@ -139,7 +188,7 @@ class Drawing:
             for chapter in chapters:
                 levels = [item["level"] for item in chapter["items"]]
                 files[f"{chapter['id']}-{kind}.svg"] = theme.strip(levels)
-            files |= {f"state-{level}-{kind}.svg": theme.strip([level]) for level in range(4)}
+            files |= {f"state-{level}-{kind}.svg": theme.strip([level], 1) for level in range(4)}
         files["roadmap.json"] = json.dumps(self.data, ensure_ascii=False) + "\n"
         files["roadmap.js"] = (ASSETS / "roadmap.js").read_text("utf-8")
         page = (ASSETS / "roadmap.html").read_text("utf-8")
@@ -183,6 +232,7 @@ class Drawing:
             "color": self.config.color,
             "labels": [" and ".join(columns), some, "Partial", "Not started"],
             "symbol": self._symbol(),
+            "box": arrange(chapters),
             "chapters": chapters,
         }
 
