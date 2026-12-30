@@ -20,10 +20,11 @@ interface HistorySelectProps {
   onSelect: (snapshotId: string) => void;
 }
 
-function optionLabel(entry: IndexEntry): string {
+function optionLabel(entry: IndexEntry, profile: boolean): string {
   return [
     entry.observation_id,
     shortCommit(entry.commit),
+    profile && entry.profile,
     entry.timestamp && relativeTime(entry.timestamp),
   ]
     .filter(Boolean)
@@ -47,6 +48,7 @@ export function HistorySelect({
   const shown = entries.slice(0, HISTORY_LIMIT);
   const selected = entries.find((entry) => entry.snapshot_id === selectedId);
   if (selected && !shown.includes(selected)) shown.push(selected);
+  const severalProfiles = new Set(shown.map((entry) => entry.profile)).size > 1;
   return (
     <Field
       className={styles.field}
@@ -65,7 +67,7 @@ export function HistorySelect({
       >
         {shown.map((entry) => (
           <option key={entry.snapshot_id} value={entry.snapshot_id}>
-            {optionLabel(entry)}
+            {optionLabel(entry, severalProfiles)}
           </option>
         ))}
       </Select>

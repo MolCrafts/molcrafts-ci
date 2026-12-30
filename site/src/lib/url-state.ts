@@ -31,12 +31,21 @@ export const EMPTY_URL_STATE: UrlState = {
 /** Which keys count as navigation. */
 const NAVIGATION: (keyof UrlState)[] = ["project", "tab"];
 
+/** A part that is not valid encoding is no project or tab, not a crash. */
+function decode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return "";
+  }
+}
+
 export function parseHash(hash: string): UrlState {
   if (!hash.startsWith("#/")) return EMPTY_URL_STATE;
   const raw = hash.slice(2);
 
   const [pathPart = "", queryPart = ""] = raw.split("?");
-  const [project, tab] = pathPart.split("/").map((s) => decodeURIComponent(s));
+  const [project, tab] = pathPart.split("/").map(decode);
   const query = new URLSearchParams(queryPart);
 
   return {

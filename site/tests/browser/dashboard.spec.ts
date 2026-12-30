@@ -256,6 +256,14 @@ test("C4.3 records remain reachable at the layout viewport of 200% zoom", async 
   expect(await overflowsPage()).toBe(false);
 });
 
+test("a link to a generation that is gone says so and offers the latest", async ({ page }) => {
+  await page.goto("/#/molcrafts-ci/tests?snapshot=tests-gone");
+  await expect(page.getByText("Generation tests-gone is not published")).toBeVisible();
+  await page.getByRole("button", { name: "Open the latest" }).click();
+  await expect(page.getByLabel("Published generation")).toBeVisible();
+  await expect(page).not.toHaveURL(/snapshot=/);
+});
+
 test("C5.1 build profile selects the matching benchmark generation", async ({ page }) => {
   await page.goto("/#/molrs/benchmark");
   const profile = page.getByRole("combobox", { name: "Build profile" });

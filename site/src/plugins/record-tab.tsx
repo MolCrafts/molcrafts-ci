@@ -21,8 +21,11 @@ export function makeRecordTab(opts: RecordDescriptor): RecordTabPlugin {
     const record = records?.find((row) => row.record === opts.record);
     const styles = useRecordStyles();
     const [url, setUrl] = useUrlState();
-    const active =
-      record?.entries.find((entry) => entry.snapshot_id === url.snapshot) ?? record?.entry;
+    // An address that names a generation shows that one or says it is gone;
+    // other numbers under a shared link would pass for the ones it was sent for.
+    const active = url.snapshot
+      ? record?.entries.find((entry) => entry.snapshot_id === url.snapshot)
+      : record?.entry;
     const [loaded, setLoaded] = useState<{ entry: IndexEntry; snapshot: Snapshot } | null>(null);
     useEffect(() => {
       if (!active) return;
@@ -38,6 +41,14 @@ export function makeRecordTab(opts: RecordDescriptor): RecordTabPlugin {
     if (record?.status === "Index unavailable" && record.problem)
       return <ErrorBar {...record.problem} />;
     if (!records) return <Spinner label="Loading record…" />;
+    if (record?.entry && !active)
+      return (
+        <EmptyState
+          title={`Generation ${url.snapshot} is not published`}
+          action="Open the latest"
+          onAction={() => setUrl({ snapshot: null })}
+        />
+      );
     if (!active || !record)
       return <EmptyState title={`No ${opts.label.toLowerCase()} snapshots`} />;
     return (
