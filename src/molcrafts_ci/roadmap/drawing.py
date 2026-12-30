@@ -24,10 +24,8 @@ MOTION = (
 
 
 STEP, LABEL = 17, 19  # of the flower: between two dots, and the font size of the names
-PITCH, PER_LINE = (
-    10.5,
-    79,
-)  # of the lines of dots: one line is as wide as a README on GitHub, 830 pixels
+# Of the lines of dots: one line is as wide as a README on GitHub, 830 pixels.
+PITCH, PER_LINE = 10.5, 79
 
 
 def _count(items: Sequence[dict[str, Any]]) -> list[int]:
