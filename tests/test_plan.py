@@ -142,3 +142,9 @@ def test_the_workflow_installs_go_and_wasm_before_the_setup_script() -> None:
     order = ["$/actions/setup-wasm", "actions/setup-node", "actions/setup-go", "Setup"]
     # setup-wasm brings a Node of its own; the one of the check comes after it.
     assert [u for u in uses if u in order] == order
+
+
+def test_setup_wasm_needs_no_npm_lockfile() -> None:
+    path = Path(__file__).parent.parent / "actions/setup-wasm/action.yml"
+    node = yaml.safe_load(path.read_text("utf-8"))["runs"]["steps"][0]
+    assert node["with"]["package-manager-cache"] == "false"
