@@ -91,6 +91,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      # Before setup-node: it brings a Node of its own.
+      - if: matrix.wasm
+        uses: $/actions/setup-wasm
+
       - if: matrix.node-version != '' || matrix.node-version-file != ''
         uses: actions/setup-node@v7.1.0
         with:
@@ -100,6 +104,13 @@ jobs:
           cache-dependency-path: ${{ matrix.node-lockfile }}
           # setup-node would turn its npm cache on by itself, and fail without a lockfile.
           package-manager-cache: ${{ hashFiles(matrix.node-lockfile) != '' }}
+
+      - if: matrix.go-version != '' || matrix.go-version-file != ''
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version: ${{ matrix.go-version }}
+          go-version-file: ${{ matrix.go-version-file }}
+          cache: ${{ hashFiles('go.sum') != '' }}
 
       - if: matrix.cache != ''
         uses: actions/cache@v5.1.0

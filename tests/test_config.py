@@ -85,6 +85,12 @@ def test_partners_are_optional(tmp_path: Path) -> None:
             "dashboard: two checks publish the record 'tests'",
         ),
         ('[check.Test]\nrun = "x"\n', "check.Test: a check name is lower case"),
+        ('[tools]\ngo = 1.26\n[check.t]\nrun = "x"\n', "tools.go: must be a non-empty string"),
+        ('[check.t]\nrun = "x"\nwasm = "yes"\n', "check.t.wasm: must be true or false"),
+        (
+            '[check.t]\nrun = "x"\nwasm = true\nos = ["linux", "macos"]\n',
+            "check.t.wasm: is for Linux only",
+        ),
     ],
 )
 def test_mistakes_name_the_key(tmp_path: Path, text: str, message: str) -> None:

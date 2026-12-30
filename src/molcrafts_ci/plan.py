@@ -78,7 +78,9 @@ class Leg:
             "runs-on": OSES[self.os],
             "python": self.python,
             **self._node(),
+            **self._go(),
             "rust": check.rust,
+            "wasm": check.wasm,
             "partners": self.partners,
             "junit": check.junit or "",
             "cargo-test": check.cargo_test or "",
@@ -99,6 +101,11 @@ class Leg:
             "node-version-file": file,
             "node-lockfile": lockfile,
         }
+
+    def _go(self) -> dict[str, str]:
+        go = self.check.go or ""
+        file = go if go.endswith("go.mod") else ""
+        return {"go-version": "" if file else go, "go-version-file": file}
 
 
 class Plan:
