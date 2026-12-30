@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,8 @@ CONFIG = Config.parse(
             },
             "conformance": {"run": "pytest", "junit": "c.xml", "dashboard": "conformance"},
             "site": {"run": "npm test", "node": "site/.nvmrc", "paths": ["site/*"]},
+            "server": {"run": "go test ./...", "go": "../molq/go.mod"},
+            "wasm": {"run": "wasm-pack test", "go": "1.26", "wasm": True},
             "published": {"run": "pytest --no-sources", "stage": "release"},
         },
         "dashboard": {"project": "molpy"},
@@ -34,7 +37,7 @@ CONFIG = Config.parse(
 )
 MASTER = Event(name="push", ref="refs/heads/master")
 TAG = Event(name="push", ref="refs/tags/v1.0.0")
-LINUX = ["test (linux, 3.12)", "test (linux, 3.14)", "conformance", "site"]
+LINUX = ["test (linux, 3.12)", "test (linux, 3.14)", "conformance", "site", "server", "wasm"]
 
 
 def legs(config: Config, event: Event, *, release: bool = False) -> list[dict]:
@@ -57,6 +60,8 @@ def test_master_and_tags_run_every_leg(event: Event) -> None:
         "test (linux, 3.14)",
         "conformance",
         "site",
+        "server",
+        "wasm",
     ]
     assert rows[2]["runs-on"] == "macos-latest"
     assert (rows[1]["setup"], rows[1]["timeout"]) == ("scripts/setup.sh", 45)
@@ -110,3 +115,36 @@ def test_node_version_file_and_lockfile() -> None:
     assert site["node-version-file"] == "site/.nvmrc"
     assert site["node-version"] == ""
     assert site["node-lockfile"] == "site/package-lock.json"
+
+
+def test_go_is_a_version_or_a_go_mod_and_wasm_is_a_switch() -> None:
+    rows = {r["check"]: r for r in legs(CONFIG, MASTER)}
+    tools = {
+        name: (rows[name]["go-version"], rows[name]["go-version-file"], rows[name]["wasm"])
+        for name in ("server", "wasm", "site")
+    }
+    assert tools == {
+        "server": ("", "../molq/go.mod", False),
+        "wasm": ("1.26", "", True),
+        "site": ("", "", False),
+    }
+
+
+def test_the_workflow_reads_only_what_the_plan_writes() -> None:
+    text = (Path(__file__).parent.parent / ".github/workflows/ci.yml").read_text("utf-8")
+    assert set(re.findall(r"matrix\.([a-z-]+)", text)) <= set(legs(CONFIG, MASTER)[0])
+
+
+def test_the_workflow_installs_go_and_wasm_before_the_setup_script() -> None:
+    path = Path(__file__).parent.parent / ".github/workflows/ci.yml"
+    steps = yaml.safe_load(path.read_text("utf-8"))["jobs"]["check"]["steps"]
+    uses = [step.get("uses", step.get("name", "")).split("@")[0] for step in steps]
+    order = ["$/actions/setup-wasm", "actions/setup-node", "actions/setup-go", "Setup"]
+    # setup-wasm brings a Node of its own; the one of the check comes after it.
+    assert [u for u in uses if u in order] == order
+
+
+def test_setup_wasm_needs_no_npm_lockfile() -> None:
+    path = Path(__file__).parent.parent / "actions/setup-wasm/action.yml"
+    node = yaml.safe_load(path.read_text("utf-8"))["runs"]["steps"][0]
+    assert node["with"]["package-manager-cache"] == "false"

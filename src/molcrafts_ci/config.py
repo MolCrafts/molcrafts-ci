@@ -7,6 +7,8 @@
     python = "3.12"                        # or a list: the first runs on every OS
     node = "site/.nvmrc"                   # a version, or a path to an .nvmrc
     rust = true                            # rust-toolchain.toml of this repo and partners
+    go = "go.mod"                          # a version, or a path to a go.mod
+    wasm = true                            # wasm-pack and wasm-opt; Linux only
 
     [partners]                             # optional; without it dependencies
     molrs = "MolCrafts/molrs@v0.20.0"      # resolve normally (PyPI, crates.io)
@@ -35,6 +37,8 @@
     pyproject = "pyproject.toml"           # the package's pyproject (default)
     version-file = "src/molpy/version.py"  # where the release version is
     rename = { "molcrafts-molrs" = "molcrafts-molrs-nightly" }
+
+GitHub installs the tools; a `setup` script only builds with them.
 
 Every key is checked; a typo is an error that names the file and the key.
 """
@@ -88,6 +92,8 @@ class Check:
     python: tuple[str, ...] = ()
     node: str | None = None
     rust: bool = False
+    go: str | None = None
+    wasm: bool = False
     junit: str | None = None
     cargo_test: str | None = None
     coverage: str | None = None
@@ -237,11 +243,13 @@ class _Reader:
 
     def tools(self, spec: Any) -> dict[str, Any]:
         """What [tools] says for every check that does not say it itself."""
-        self.keys(spec, "tools", {"python", "node", "rust"})
+        self.keys(spec, "tools", {"python", "node", "rust", "go", "wasm"})
         return {
             "python": self.versions(spec.get("python"), "tools.python"),
             "node": self.optional_str(spec.get("node"), "tools.node"),
             "rust": self.boolean(spec.get("rust", False), "tools.rust"),
+            "go": self.optional_str(spec.get("go"), "tools.go"),
+            "wasm": self.boolean(spec.get("wasm", False), "tools.wasm"),
         }
 
     def check(self, name: str, spec: Any, tools: dict[str, Any]) -> Check:
@@ -252,7 +260,7 @@ class _Reader:
             spec,
             key,
             {"run", "stage", "os", "python", "node", "rust", "junit", "cargo-test", "coverage"}
-            | {"dashboard", "paths", "setup", "timeout", "cache"},
+            | {"dashboard", "paths", "setup", "timeout", "cache", "go", "wasm"},
         )
         run, stage = self.commands(spec.get("run"), f"{key}.run"), spec.get("stage", "push")
         if stage not in STAGES:
@@ -263,6 +271,10 @@ class _Reader:
         timeout = spec.get("timeout", 30)
         if type(timeout) is not int or timeout < 1:
             raise self.fail(f"{key}.timeout", "must be a number of minutes")
+        oses = self.oses(spec.get("os", ["linux"]), f"{key}.os")
+        wasm = self.boolean(spec.get("wasm", tools["wasm"]), f"{key}.wasm")
+        if wasm and oses != ("linux",):
+            raise self.fail(f"{key}.wasm", "is for Linux only")
         return Check(
             name=name,
             run=run,
@@ -271,10 +283,12 @@ class _Reader:
             setup=self.optional_str(spec.get("setup"), f"{key}.setup"),
             timeout=timeout,
             cache=self.paths(spec.get("cache", []), f"{key}.cache"),
-            os=self.oses(spec.get("os", ["linux"]), f"{key}.os"),
+            os=oses,
             python=self.versions(spec.get("python"), f"{key}.python") or tools["python"],
             node=self.optional_str(spec.get("node"), f"{key}.node") or tools["node"],
             rust=self.boolean(spec.get("rust", tools["rust"]), f"{key}.rust"),
+            go=self.optional_str(spec.get("go"), f"{key}.go") or tools["go"],
+            wasm=wasm,
             **self.measured(spec, key),
         )
 

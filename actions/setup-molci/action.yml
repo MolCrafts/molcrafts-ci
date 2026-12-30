@@ -1,7 +1,8 @@
 name: setup-molci
 description: >
   Put `molci` on PATH, installed from this same molcrafts-ci checkout, so the
-  CLI is exactly the version of the workflow or Action that called it.
+  CLI is exactly the version of the workflow or Action that called it. Its
+  own python3, without pip, comes first on PATH too: run setup-python after it.
 outputs:
   bin:
     description: Directory holding molci
