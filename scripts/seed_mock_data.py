@@ -397,8 +397,9 @@ def main() -> None:
     _clear_mock_trees()
 
     seeds = _build_seeds()
+    store = mci.SnapshotStore(DATA)
     for project, snap in seeds:
-        mci.ingest_snapshot(DATA, project, snap)
+        store.ingest(project, snap)
 
     _export_fixtures()
     print(f"seeded {len(seeds)} snapshots under {DATA}")

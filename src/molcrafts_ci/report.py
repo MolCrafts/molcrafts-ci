@@ -1,7 +1,7 @@
 """A test run's numbers as a short markdown table, for a GitHub step summary.
 
 The numbers come from the same readers `molci snapshot` uses
-(`molcrafts_ci.producers`), so what a pull request's summary says and what the
+(`molcrafts_ci.results`), so what a pull request's summary says and what the
 dashboard later shows for the same run cannot disagree.
 
 Reporting only: nothing here compares a number against a threshold, and a
@@ -11,37 +11,14 @@ caller never fails a job over what it measured.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
-from molcrafts_ci.producers import read_cargo_test, read_coverage, read_junit
+from molcrafts_ci.results import ResultFile, Results
 
 NOT_MEASURED = "—"
 
 
-def _read(read: Callable[[Path], dict[str, Any]], path: Path) -> tuple[dict[str, Any] | None, str]:
-    """``(reading, problem)``: exactly one of the two is meaningful."""
-    if not path.is_file():
-        return None, f"`{path}` was not produced"
-    try:
-        return read(path), ""
-    except Exception as exc:  # noqa: BLE001 — reported, never raised
-        return None, f"`{path}` is unreadable: {exc}"
-
-
-def _percent(value: float | None) -> str:
-    return NOT_MEASURED if value is None else f"{value:.1f}%"
-
-
-def render_report(
-    *,
-    title: str,
-    junit: Path | None = None,
-    cargo_test: Path | None = None,
-    coverage: Path | None = None,
-    coverage_format: str = "auto",
-) -> str:
+class Report:
     """The markdown block for one test run.
 
     One row: passed, failed and skipped counts, then line and branch coverage.
@@ -49,44 +26,46 @@ def render_report(
     is missing or unreadable is named under the table, so an absent number is
     never mistaken for a zero.
     """
-    tests: dict[str, Any] | None = None
-    totals: dict[str, Any] = {}
-    problems: list[str] = []
-    sources: list[str] = []
 
-    if junit and cargo_test:
-        raise ValueError("pass one tests report, not both junit and cargo_test")
-    tests_path = junit or cargo_test
-    if tests_path:
-        tests, problem = _read(read_junit if junit else read_cargo_test, tests_path)
-        if problem:
-            problems.append(problem)
-        else:
-            sources.append(f"`{tests_path.name}`")
+    def __init__(self, title: str, results: Results) -> None:
+        self.title = title
+        self.sources: list[str] = []
+        self.problems: list[str] = []
+        self.tests = self._read(results.tests)
+        self.totals = self._read(results.coverage).get("totals", {})
 
-    if coverage:
-        cov, problem = _read(lambda p: read_coverage(p, fmt=coverage_format), coverage)
-        if problem:
-            problems.append(problem)
-        else:
-            totals = cov["totals"]
-            sources.append(f"`{coverage.name}`")
+    def markdown(self) -> str:
+        counts = [str(self.tests.get(k, NOT_MEASURED)) for k in ("passed", "failed", "skipped")]
+        shares = [self._percent(self.totals.get(k)) for k in ("lines", "branches")]
+        lines = [
+            f"### {self.title}",
+            "",
+            "| passed | failed | skipped | line coverage | branch coverage |",
+            "| ---: | ---: | ---: | ---: | ---: |",
+            f"| {' | '.join(counts + shares)} |",
+            "",
+        ]
+        if self.sources:
+            lines += [f"Read from {', '.join(self.sources)}.", ""]
+        if self.problems:
+            lines += [*(f"- {problem}" for problem in self.problems), ""]
+        return "\n".join(lines)
 
-    def count(key: str) -> str:
-        return NOT_MEASURED if tests is None else str(tests[key])
+    def _read(self, file: ResultFile | None) -> dict[str, Any]:
+        """What FILE says; empty when there is none, or when it cannot be read."""
+        if file is None:
+            return {}
+        if not file.path.is_file():
+            self.problems.append(f"`{file.path}` was not produced")
+            return {}
+        try:
+            payload = file.payload()
+        except Exception as exc:  # noqa: BLE001 — reported, never raised
+            self.problems.append(f"`{file.path}` is unreadable: {exc}")
+            return {}
+        self.sources.append(f"`{file.path.name}`")
+        return payload
 
-    lines = [
-        f"### {title}",
-        "",
-        "| passed | failed | skipped | line coverage | branch coverage |",
-        "| ---: | ---: | ---: | ---: | ---: |",
-        f"| {count('passed')} | {count('failed')} | {count('skipped')} "
-        f"| {_percent(totals.get('lines'))} | {_percent(totals.get('branches'))} |",
-        "",
-    ]
-    if sources:
-        lines += [f"Read from {', '.join(sources)}.", ""]
-    lines += [f"- {p}" for p in problems]
-    if problems:
-        lines.append("")
-    return "\n".join(lines)
+    @staticmethod
+    def _percent(value: float | None) -> str:
+        return NOT_MEASURED if value is None else f"{value:.1f}%"

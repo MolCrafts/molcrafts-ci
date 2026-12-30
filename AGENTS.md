@@ -17,6 +17,23 @@ check/push/release CLI, and the dashboard site (`site/`).
 - `v1` moves only to a commit whose `result` passed: `gh workflow run ci.yml --ref dev`,
   then `git push origin origin/dev:v1`.
 
+## Source
+
+`src/molcrafts_ci`, one class per responsibility:
+
+- `cli/`: one `Command` per subcommand; its arguments and what it prints
+  or writes. A new subcommand is a class listed in `COMMANDS`.
+- `config.py` `Config`: `.github/ci.toml`; `git.py` `Git`; `workspace.py`
+  `Workspace`: the partners
+- `run.py` `Runner`: runs checks; `push.py` `PrePush`: the hook; `plan.py` `Plan`:
+  the jobs of a CI run
+- `release.py` `Release`, `nightly.py` `NightlyPackage`
+- `results.py`: one `ResultFile` per format; `report.py` `Report`; `store.py`
+  `SnapshotStore` and `SnapshotIndex`: the `data` branch
+- `roadmap/`: `Roadmap` holds the rows, `Drawing` what readers see
+
+`producers.py` and the names in `src/molci` are imported by other repositories.
+
 ## Checks
 
 Run these before pushing or proposing changes:

@@ -7,8 +7,8 @@ import pytest
 
 from molcrafts_ci.jsonutil import dumps_deterministic
 from molcrafts_ci.manifest import Manifest, Source, Tracking
-from molcrafts_ci.persist import SnapshotIndex, ingest_snapshot, write_snapshot
 from molcrafts_ci.snapshot import Snapshot
+from molcrafts_ci.store import SnapshotIndex, SnapshotStore
 
 
 def _snap(*, tracking: bool = True, generation: int = 1) -> Snapshot:
@@ -61,12 +61,12 @@ def test_other_records_keep_commit_identity(record) -> None:
 
 def test_refuse_persist_when_tracking_disabled(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="tracking.enabled is false"):
-        write_snapshot(tmp_path, "molpy", _snap(tracking=False))
+        SnapshotStore(tmp_path).write("molpy", _snap(tracking=False))
 
 
 def test_ingest_writes_snapshot_and_index(tmp_path: Path) -> None:
     snap = _snap()
-    path = ingest_snapshot(tmp_path, "molpy", snap)
+    path = SnapshotStore(tmp_path).ingest("molpy", snap)
     assert path.exists()
     loaded = json.loads(path.read_text(encoding="utf-8"))
     assert loaded["manifest"]["record"] == "benchmark"
@@ -80,6 +80,6 @@ def test_ingest_writes_snapshot_and_index(tmp_path: Path) -> None:
 
 def test_immutable_snapshot_no_overwrite(tmp_path: Path) -> None:
     snap = _snap()
-    write_snapshot(tmp_path, "molpy", snap)
+    SnapshotStore(tmp_path).write("molpy", snap)
     with pytest.raises(FileExistsError):
-        write_snapshot(tmp_path, "molpy", snap)
+        SnapshotStore(tmp_path).write("molpy", snap)

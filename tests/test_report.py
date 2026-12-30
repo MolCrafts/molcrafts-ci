@@ -5,11 +5,15 @@ from pathlib import Path
 import pytest
 
 from molcrafts_ci.cli import main
-from molcrafts_ci.producers import read_coverage_py, read_junit
-from molcrafts_ci.report import render_report
+from molcrafts_ci.report import Report
+from molcrafts_ci.results import CoveragePy, JUnit, Results
 
 FIXTURES = Path(__file__).parent / "fixtures" / "report"
 HEADER = "| passed | failed | skipped | line coverage | branch coverage |"
+
+
+def render_report(*, title: str, **files) -> str:
+    return Report(title, Results.of(**files)).markdown()
 
 
 def _row(markdown: str) -> str:
@@ -32,8 +36,8 @@ class TestRenderReport:
 
     def test_numbers_are_the_dashboards(self) -> None:
         """The table and `molci snapshot` read the same files the same way."""
-        tests = read_junit(FIXTURES / "pytest.xml")
-        cov = read_coverage_py(FIXTURES / "coverage-py.json")["totals"]
+        tests = JUnit(FIXTURES / "pytest.xml").payload()
+        cov = CoveragePy(FIXTURES / "coverage-py.json").payload()["totals"]
         out = render_report(
             title="t", junit=FIXTURES / "pytest.xml", coverage=FIXTURES / "coverage-py.json"
         )

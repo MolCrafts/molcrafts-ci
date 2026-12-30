@@ -60,4 +60,4 @@ src = ["src"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/molcrafts_ci/roadmap.py" = ["E501"] # SVG and HTML templates
+"src/molcrafts_ci/roadmap/drawing.py" = ["E501"] # SVG and HTML templates

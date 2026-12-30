@@ -111,6 +111,20 @@ def test_render_refuses_to_leave_out_a_row(repo, capsys):
     assert not (repo / "out").exists()
 
 
+def test_render_refuses_a_roadmap_without_rows(repo, capsys):
+    """Columns that no table has would publish an empty map and empty the README part."""
+    (repo / "docs/roadmap/roadmap.toml").write_text(
+        'url = "https://example.org/map"\ncolumns = ["CPU", "GPU"]\n', encoding="utf-8"
+    )
+    readme = repo / "README.md"
+    text = "<!-- roadmap:start -->\npublished\n<!-- roadmap:end -->\n"
+    readme.write_text(text, encoding="utf-8")
+    assert run(repo, "render", "--out", str(repo / "out"), "--readme", str(readme)) == 2
+    assert "no rows under CPU and GPU" in capsys.readouterr().err
+    assert readme.read_text("utf-8") == text
+    assert not (repo / "out").exists()
+
+
 @pytest.mark.parametrize("evidence", ["..", ".", "/", "proof/../../"])
 def test_evidence_is_inside_the_repository(repo, capsys, evidence):
     assert run(repo, "mark", "Born <GB>", "cuda=done", "--evidence", evidence) == 2

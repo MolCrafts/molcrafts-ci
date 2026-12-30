@@ -82,7 +82,7 @@ npm --prefix site run build
 - **Actions**: `setup-molci`, `setup-python`, `setup-node`, `setup-rust`, `setup-wasm`,
   `report`, `submit`
 - **Python interface**: `Manifest`, `Source`, `Tracking`, `Snapshot`, `SnapshotIndex`,
-  `read_snapshot`, `write_snapshot`, `ingest_snapshot`
+  `SnapshotStore`, `detect_profile`, `github_source`
 - **Dashboard** (`site`): tests, coverage, benchmarks and conformance of each project,
   with trends
 

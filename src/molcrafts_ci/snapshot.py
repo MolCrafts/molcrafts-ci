@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from molcrafts_ci.jsonutil import read_json
 from molcrafts_ci.manifest import Manifest
 
 
@@ -20,6 +22,16 @@ class Snapshot(BaseModel):
 
     manifest: Manifest
     payload: dict[str, Any] = Field(default_factory=dict)
+
+    @classmethod
+    def read(cls, path: Path) -> Snapshot:
+        return cls.model_validate(read_json(path))
+
+    def is_rerun_of(self, stored: Snapshot) -> bool:
+        """Whether this is from a later attempt of the workflow run that made STORED."""
+        new, old = self.manifest.source, stored.manifest.source
+        same_run = new.workflow_run is not None and new.workflow_run == old.workflow_run
+        return same_run and (new.run_attempt or 1) > (old.run_attempt or 1)
 
     def snapshot_id(self) -> str:
         """Benchmark identity is profile + generation + observation, never commit.
