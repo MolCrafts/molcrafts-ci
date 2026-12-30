@@ -7,9 +7,10 @@ files, a push runs what it affects, and nothing waits for macOS or Windows.
 | --- | --- | --- |
 | commit | formatters and linters on the staged files | here, seconds |
 | push | the `push` checks whose `paths` changed, 5 minutes at most | here |
-| pull request, same repository | nothing | |
-| pull request from a fork or Dependabot | the `push` checks | GitHub, Linux |
-| push to master, tag | every check | GitHub, Linux, then macOS and Windows |
+| pull request into dev, same repository | nothing | |
+| pull request into dev, from a fork or Dependabot | the `push` checks | GitHub, Linux |
+| pull request into master | every check | GitHub, Linux |
+| push to master | every check | GitHub, Linux, then macOS and Windows |
 
 A repository has three files for this.
 
@@ -75,8 +76,9 @@ Set up a machine once with
 `uv tool install "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@v1"`,
 and a clone once with `uvx pre-commit install`. Worktrees share the hooks.
 
-`v1` is a branch: a change here reaches every repository when it is moved,
-`git push origin origin/dev:v1`. Nothing else pins a version of molcrafts-ci.
+`v1` is a branch: a change here reaches every repository when it is moved. A rule
+lets it move only to a commit whose `result` passed, so test dev first:
+`gh workflow run ci.yml --ref dev`, then `git push origin origin/dev:v1`.
 
 ## The push hook
 
@@ -92,8 +94,9 @@ and a clone once with `uvx pre-commit install`. Worktrees share the hooks.
 `molci push` prints the link of the failed run. Fix it on dev before other work.
 A release needs a green run of exactly its commit (`molci release-ready`).
 
-`test / result` is the check that branch rules require. On a pull request from
-the same repository it is a skipped job, which GitHub counts as passed.
+`test / result` is the check that branch rules require. On a pull request into dev
+from the same repository it is a skipped job, which GitHub counts as passed. On one
+into master it is the result of every check on Linux.
 
 ## Partners
 
