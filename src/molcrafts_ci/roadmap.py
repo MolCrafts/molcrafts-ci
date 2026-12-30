@@ -263,7 +263,10 @@ def mark(root: Path, config: Config, wanted: str, states: list[str], evidence: s
     if "done" in changes.values():
         if not evidence:
             raise RoadmapError("done needs --evidence <file or folder in this repository>")
-        if not (root / evidence).exists():
+        proof = (root / evidence).resolve()
+        if proof == root.resolve() or not proof.is_relative_to(root.resolve()):
+            raise RoadmapError(f"{evidence} is not a file or folder inside this repository")
+        if not proof.exists():
             raise RoadmapError(f"no evidence at {evidence}")
     rank = {"open": 0, None: 0, "partial": 1, "done": 2}
     if not note and any(rank[s] < rank[row.states[c]] for c, s in changes.items()):
@@ -286,17 +289,22 @@ def mark(root: Path, config: Config, wanted: str, states: list[str], evidence: s
     return resolve(read(root, config), row.id)
 
 
+def _unknown_marks(root: Path, row: Row) -> list[str]:
+    at = row.record(root)["at"]
+    return [
+        f"{at}: {column} is {row.cells[row.header.index(column)][:12]!r}, not one of ✓ ⚡ ◐ ○"
+        for column, state in row.states.items()
+        if state is None
+    ]
+
+
 def verify(root: Path, config: Config) -> list[str]:
     rows, problems, seen = read(root, config), [], {}
     for row in rows:
         at = row.record(root)["at"]
         if not row.whole:
             problems.append(f"{at}: {_wrong(row)}")
-        problems += [
-            f"{at}: {column} is {row.cells[row.header.index(column)][:12]!r}, not one of ✓ ⚡ ◐ ○"
-            for column, state in row.states.items()
-            if state is None
-        ]
+        problems += _unknown_marks(root, row)
         if row.id in seen:
             problems.append(f"{at}: {row.id} is there twice, see {seen[row.id]}")
         seen.setdefault(row.id, at)
@@ -310,7 +318,9 @@ def verify(root: Path, config: Config) -> list[str]:
 
 
 def snapshot(root: Path, config: Config) -> dict[str, Any]:
-    rows = [r for r in read(root, config) if None not in r.states.values()]
+    rows = read(root, config)
+    if unknown := [problem for row in rows for problem in _unknown_marks(root, row)]:
+        raise RoadmapError("cannot draw a row without its state:\n" + "\n".join(unknown))
     chapters = []
     for stem in config.chapters or sorted({r.chapter for r in rows}):
         items = sorted((r for r in rows if r.chapter == stem), key=lambda r: r.level)
