@@ -155,6 +155,56 @@ def test_push_runs_everything_when_the_old_commit_is_unknown(repo: Path, monkeyp
     assert (repo / "ran").exists()
 
 
+def test_push_of_a_new_branch_diffs_against_origin_dev(repo: Path, monkeypatch) -> None:
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD~1"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/dev", base], cwd=repo, check=True)
+    monkeypatch.setenv("PRE_COMMIT_FROM_REF", "0" * 40)
+    code, log = push(
+        repo,
+        src={"run": "echo src >> ran", "paths": ["src/*"]},
+        site={"run": "echo site >> ran", "paths": ["site/*"]},
+    )
+    assert code == 0, log
+    assert (repo / "ran").read_text().split() == ["src"]
+
+
+def test_push_sees_a_moved_file_and_a_name_that_is_not_ascii(repo: Path, monkeypatch) -> None:
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    (repo / "docs").mkdir()
+    subprocess.run([*git, "mv", "src/a", "docs/a"], cwd=repo, check=True)
+    (repo / "site").mkdir()
+    (repo / "site/分子").write_text("x")
+    subprocess.run([*git, "add", "site"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
+    monkeypatch.setenv("PRE_COMMIT_FROM_REF", "HEAD~1")
+    monkeypatch.setenv("PRE_COMMIT_TO_REF", "HEAD")
+    assert run.changed(repo) == ["docs/a", "site/分子", "src/a"]
+
+
+def test_a_diff_that_fails_is_unknown_and_not_empty(repo: Path, monkeypatch) -> None:
+    monkeypatch.setenv("PRE_COMMIT_TO_REF", "no-such-commit")
+    assert run.changed(repo) is None
+
+
+def test_check_repeats_a_push_with_the_same_python(tmp_path: Path) -> None:
+    config = parse(
+        {"check": {"t": {"run": "echo $UV_PYTHON >> version", "python": ["3.12", "3.14"]}}},
+        Path("ci.toml"),
+    )
+    assert run_checks(tmp_path, config, list(config.checks), log=lambda _: None) == 0
+    assert run_checks(tmp_path, config, list(config.checks), python="3.14", log=print) == 0
+    assert (tmp_path / "version").read_text().split() == ["3.12", "3.14"]
+
+
+def test_push_deleting_a_remote_branch_tests_nothing(repo: Path, monkeypatch) -> None:
+    monkeypatch.setenv("PRE_COMMIT_TO_REF", "0" * 40)
+    code, log = push(repo, test={"run": "exit 1"})
+    assert code == 0
+    assert log == ""
+
+
 def test_push_is_blocked_by_a_failure_and_shows_its_output(repo: Path) -> None:
     code, log = push(repo, bad={"run": "echo the reason; exit 3"}, later={"run": "touch ran"})
     assert code == 1
