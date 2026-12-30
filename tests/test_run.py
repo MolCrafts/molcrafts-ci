@@ -8,12 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from molcrafts_ci import run, workspace
+from molcrafts_ci import run
 from molcrafts_ci.cli import main
-from molcrafts_ci.config import ConfigError, Partner, parse
-from molcrafts_ci.run import run_checks, select
+from molcrafts_ci.config import Config, ConfigError, Partner
+from molcrafts_ci.push import PrePush
+from molcrafts_ci.run import Runner
+from molcrafts_ci.workspace import Workspace
 
-CONFIG = parse(
+CONFIG = Config.parse(
     {
         "env": {"GREETING": "hello"},
         "check": {
@@ -51,29 +53,29 @@ def test_windows_without_git_bash_fails_actionably(monkeypatch):
 
 
 def test_select_by_name_or_everything_but_release() -> None:
-    assert [c.name for c in select(CONFIG, ["test"])] == ["test"]
-    assert [c.name for c in select(CONFIG, [])] == ["lint", "test"]
+    assert [c.name for c in CONFIG.select(["test"])] == ["test"]
+    assert [c.name for c in CONFIG.select()] == ["lint", "test"]
     with pytest.raises(ConfigError, match="no \\[check.docs\\]"):
-        select(CONFIG, ["docs"])
+        CONFIG.select(["docs"])
 
 
 def test_runs_commands_in_order_with_env_and_stops_at_a_failure(tmp_path: Path) -> None:
     logs: list[str] = []
-    code = run_checks(tmp_path, CONFIG, select(CONFIG, []), python="3.13", log=logs.append)
+    code = Runner(tmp_path, CONFIG, log=logs.append).run(CONFIG.select(), python="3.13")
     assert code == 1  # pipefail: `false | cat` fails
     assert (tmp_path / "log").read_text().splitlines() == ["lint", "hello 3.13"]
     assert logs[-1] == "molci: check `test` failed (exit 1): false | cat"
 
 
 def test_missing_partner_is_named(tmp_path: Path) -> None:
-    config = parse(
+    config = Config.parse(
         {"partners": {"nope": "MolCrafts/nope@dev"}, "check": {"t": {"run": "true"}}},
         Path("ci.toml"),
     )
     repo = tmp_path / "repo"
     repo.mkdir()
     with pytest.raises(RuntimeError, match=r"missing partner checkout \.\./nope"):
-        run_checks(repo, config, list(config.checks), log=lambda _: None)
+        Runner(repo, config, log=lambda _: None).run(config.checks)
 
 
 def test_existing_partner_reports_its_branch(tmp_path: Path) -> None:
@@ -96,14 +98,14 @@ def test_existing_partner_reports_its_branch(tmp_path: Path) -> None:
         ],
         check=True,
     )
-    config = parse(
+    config = Config.parse(
         {"partners": {"molrs": "MolCrafts/molrs@dev"}, "check": {"t": {"run": "true"}}},
         Path("ci.toml"),
     )
     repo = tmp_path / "repo"
     repo.mkdir()
     logs: list[str] = []
-    assert run_checks(repo, config, list(config.checks), log=logs.append) == 0
+    assert Runner(repo, config, log=logs.append).run(config.checks) == 0
     assert logs[0].startswith("molrs: ../molrs is dev @ ")
     assert logs[0].endswith("(CI uses dev)")
 
@@ -113,7 +115,7 @@ def repo(tmp_path, monkeypatch):
     """A repository with a base commit, and a second one that changes `src/a`."""
     for name in [k for k in os.environ if k.startswith(("GIT_", "PRE_COMMIT"))]:
         monkeypatch.delenv(name)
-    monkeypatch.setattr(run, "red_master", lambda root: "")
+    monkeypatch.setattr(PrePush, "red_master", lambda self: "")
 
     def git(*args: str) -> str:
         argv = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args]
@@ -133,7 +135,8 @@ def repo(tmp_path, monkeypatch):
 
 def push(repo: Path, budget: float = 60, **checks: dict) -> tuple[int, str]:
     logs: list[str] = []
-    code = run.push(repo, parse({"check": checks}, Path("ci.toml")), budget=budget, log=logs.append)
+    config = Config.parse({"check": checks}, Path("ci.toml"))
+    code = PrePush(repo, config, budget=budget, log=logs.append).run()
     return code, "\n".join(logs)
 
 
@@ -180,21 +183,21 @@ def test_push_sees_a_moved_file_and_a_name_that_is_not_ascii(repo: Path, monkeyp
     subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
     monkeypatch.setenv("PRE_COMMIT_FROM_REF", "HEAD~1")
     monkeypatch.setenv("PRE_COMMIT_TO_REF", "HEAD")
-    assert run.changed(repo) == ["docs/a", "site/分子", "src/a"]
+    assert PrePush(repo, CONFIG).changed() == ["docs/a", "site/分子", "src/a"]
 
 
 def test_a_diff_that_fails_is_unknown_and_not_empty(repo: Path, monkeypatch) -> None:
     monkeypatch.setenv("PRE_COMMIT_TO_REF", "no-such-commit")
-    assert run.changed(repo) is None
+    assert PrePush(repo, CONFIG).changed() is None
 
 
 def test_check_repeats_a_push_with_the_same_python(tmp_path: Path) -> None:
-    config = parse(
+    config = Config.parse(
         {"check": {"t": {"run": "echo $UV_PYTHON >> version", "python": ["3.12", "3.14"]}}},
         Path("ci.toml"),
     )
-    assert run_checks(tmp_path, config, list(config.checks), log=lambda _: None) == 0
-    assert run_checks(tmp_path, config, list(config.checks), python="3.14", log=print) == 0
+    assert Runner(tmp_path, config).run(config.checks) == 0
+    assert Runner(tmp_path, config).run(config.checks, python="3.14") == 0
     assert (tmp_path / "version").read_text().split() == ["3.12", "3.14"]
 
 
@@ -242,7 +245,7 @@ def test_push_of_another_commit_tests_nothing(repo: Path, monkeypatch) -> None:
 
 
 def test_push_names_a_red_master(repo: Path, monkeypatch) -> None:
-    monkeypatch.setattr(run, "red_master", lambda root: "https://example.com/run/1")
+    monkeypatch.setattr(PrePush, "red_master", lambda self: "https://example.com/run/1")
     assert (
         "master is red, fix that first: https://example.com/run/1"
         in push(repo, test={"run": "true"})[1]
@@ -257,8 +260,8 @@ def test_red_master_reads_the_newest_finished_test_run(monkeypatch, conclusion, 
         {"workflowName": "test", "status": "completed", "conclusion": conclusion, "url": "newest"},
     ]
     done = subprocess.CompletedProcess([], 0, stdout=json.dumps(runs))
-    monkeypatch.setattr(run.subprocess, "run", lambda *a, **k: done)
-    assert run.red_master(Path()) == ("newest" if red else "")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: done)
+    assert PrePush(Path(), CONFIG).red_master() == ("newest" if red else "")
 
 
 def test_check_release_runs_only_the_release_stage(tmp_path: Path, monkeypatch) -> None:
@@ -287,13 +290,13 @@ def test_partners_are_cloned_at_their_commit_and_then_left_alone(tmp_path, monke
     subprocess.run([*git, "init", "-q", "-b", "dev"], check=True)
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
     monkeypatch.setattr(Partner, "url", property(lambda self: str(tmp_path / "origin")))
-    config = parse(
+    config = Config.parse(
         {"partners": {"mol": "MolCrafts/mol@dev"}, "check": {"t": {"run": "true"}}}, Path("ci.toml")
     )
     (tmp_path / "repo").mkdir()
     logs: list[str] = []
-    workspace.fetch(tmp_path / "repo", config, log=logs.append)
-    workspace.fetch(tmp_path / "repo", config, log=logs.append)
+    Workspace(tmp_path / "repo", config, log=logs.append).fetch()
+    Workspace(tmp_path / "repo", config, log=logs.append).fetch()
     assert (tmp_path / "mol/.git").exists()
     assert logs[0].startswith("mol: cloning") and logs[1].startswith("mol: ../mol is detached @ ")
     assert not list(tmp_path.glob(".mol.*"))

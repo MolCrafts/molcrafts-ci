@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from molcrafts_ci.config import ConfigError, load
+from molcrafts_ci.config import Config, ConfigError
 
 MOLPY = """
 [env]
@@ -42,7 +42,7 @@ def write(tmp_path: Path, text: str) -> Path:
 
 
 def test_reads_every_table(tmp_path: Path) -> None:
-    config = load(write(tmp_path, MOLPY))
+    config = Config.load(write(tmp_path, MOLPY))
     assert config.env == {"PYTHONWARNDEFAULTENCODING": "1"}
     assert [(p.name, p.repository, p.ref) for p in config.partners] == [
         ("molrs", "MolCrafts/molrs", "dev")
@@ -58,7 +58,7 @@ def test_reads_every_table(tmp_path: Path) -> None:
 
 
 def test_partners_are_optional(tmp_path: Path) -> None:
-    config = load(write(tmp_path, '[check.test]\nrun = "pytest"\n'))
+    config = Config.load(write(tmp_path, '[check.test]\nrun = "pytest"\n'))
     assert config.partners == ()
     assert config.checks[0].stage == "push"
 
@@ -89,9 +89,9 @@ def test_partners_are_optional(tmp_path: Path) -> None:
 )
 def test_mistakes_name_the_key(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(ConfigError, match=re.escape(message)):
-        load(write(tmp_path, text))
+        Config.load(write(tmp_path, text))
 
 
 def test_missing_file_says_what_it_is_for(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="lists what this repository checks"):
-        load(tmp_path)
+        Config.load(tmp_path)

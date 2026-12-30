@@ -8,11 +8,12 @@ from molcrafts_ci import (
     Manifest,
     Snapshot,
     SnapshotIndex,
+    SnapshotStore,
     Source,
     Tracking,
     __version__,
 )
-from molcrafts_ci.persist import ingest_snapshot, read_snapshot, write_snapshot
+from molcrafts_ci.producers import detect_profile, github_source
 
 __all__ = [
     "Manifest",
@@ -20,8 +21,8 @@ __all__ = [
     "Tracking",
     "Snapshot",
     "SnapshotIndex",
-    "ingest_snapshot",
-    "read_snapshot",
-    "write_snapshot",
+    "SnapshotStore",
+    "detect_profile",
+    "github_source",
     "__version__",
 ]

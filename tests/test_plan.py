@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from molcrafts_ci.config import parse
-from molcrafts_ci.plan import Event, legs
+from molcrafts_ci.config import Config
+from molcrafts_ci.plan import Event, Plan
 
-CONFIG = parse(
+CONFIG = Config.parse(
     {
         "tools": {"python": "3.12"},
         "partners": {"molrs": "MolCrafts/molrs@dev"},
@@ -35,6 +35,10 @@ CONFIG = parse(
 MASTER = Event(name="push", ref="refs/heads/master")
 TAG = Event(name="push", ref="refs/tags/v1.0.0")
 LINUX = ["test (linux, 3.12)", "test (linux, 3.14)", "conformance", "site"]
+
+
+def legs(config: Config, event: Event, *, release: bool = False) -> list[dict]:
+    return [leg.row() for leg in Plan(config, event, release=release).legs()]
 
 
 def names(rows: list[dict]) -> list[str]:

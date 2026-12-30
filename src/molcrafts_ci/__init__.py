@@ -3,8 +3,8 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from molcrafts_ci.manifest import Manifest, Source, Tracking
-from molcrafts_ci.persist import SnapshotIndex
 from molcrafts_ci.snapshot import Snapshot
+from molcrafts_ci.store import SnapshotIndex, SnapshotStore
 
 __all__ = [
     "Manifest",
@@ -12,6 +12,7 @@ __all__ = [
     "Tracking",
     "Snapshot",
     "SnapshotIndex",
+    "SnapshotStore",
 ]
 
 try:

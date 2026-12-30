@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,65 +31,107 @@ class Event:
     upstream: bool = True  # in MolCrafts, not in a fork
     base: str = ""  # the branch a pull request goes into
 
-    @property
-    def final(self) -> bool:
-        return self.name == "push" and (
-            self.ref == "refs/heads/master" or self.ref.startswith("refs/tags/")
+    @classmethod
+    def from_environment(cls) -> Event:
+        return cls(
+            name=os.environ.get("GITHUB_EVENT_NAME", ""),
+            ref=os.environ.get("GITHUB_REF", ""),
+            upstream=os.environ.get("GITHUB_REPOSITORY_OWNER", "") == "MolCrafts",
+            base=os.environ.get("GITHUB_BASE_REF", ""),
         )
 
+    @property
+    def master(self) -> bool:
+        return self.name == "push" and self.ref == "refs/heads/master"
 
-def legs(config: Config, event: Event, *, release: bool = False) -> list[dict[str, Any]]:
-    """The matrix rows: one per check, OS and Python."""
-    quick = event.name == "pull_request" and event.base != "master"
-    stages = ("push",) if quick else ("push", "master")
-    if release:
-        stages = ("release",)
-    publishing = bool(config.dashboard and event.upstream and event.ref == "refs/heads/master")
-    publishing = publishing and event.name == "push"
-    rows: list[dict[str, Any]] = []
-    for check in config.checks:
-        if check.stage not in stages:
-            continue
-        expanded = _expand(check)
-        if not (event.final or release):
-            expanded = [leg for leg in expanded if leg[0] == "linux"]
-        for i, (os_name, python) in enumerate(expanded):
-            rows.append(_row(config, check, os_name, python, dashboard=publishing and i == 0))
-    return rows
+    @property
+    def final(self) -> bool:
+        return self.master or (self.name == "push" and self.ref.startswith("refs/tags/"))
+
+    @property
+    def quick(self) -> bool:
+        return self.name == "pull_request" and self.base != "master"
 
 
-def _expand(check: Check) -> list[tuple[str, str]]:
-    pythons = check.python or ("",)
-    first, *rest = pythons
-    return [(os_name, first) for os_name in check.os] + [(check.os[0], p) for p in rest]
+@dataclass(frozen=True)
+class Leg:
+    """One job: a check on one OS with one Python."""
+
+    check: Check
+    os: str
+    python: str
+    partners: bool = False
+    project: str = ""  # the dashboard project it publishes to
+
+    @property
+    def name(self) -> str:
+        label = [self.os] if len(self.check.os) > 1 else []
+        label += [self.python] if len(self.check.python) > 1 else []
+        return f"{self.check.name} ({', '.join(label)})" if label else self.check.name
+
+    def row(self) -> dict[str, Any]:
+        """The matrix row ci.yml reads."""
+        check = self.check
+        return {
+            "name": self.name,
+            "check": check.name,
+            "runs-on": OSES[self.os],
+            "python": self.python,
+            **self._node(),
+            "rust": check.rust,
+            "partners": self.partners,
+            "junit": check.junit or "",
+            "cargo-test": check.cargo_test or "",
+            "coverage": check.coverage or "",
+            "dashboard": self.project,
+            "record": check.dashboard or "",
+            "setup": check.setup or "",
+            "timeout": check.timeout,
+            "cache": "\n".join(check.cache),
+        }
+
+    def _node(self) -> dict[str, str]:
+        node = self.check.node or ""
+        file = node if node.endswith(".nvmrc") else ""
+        lockfile = (Path(file).parent / "package-lock.json").as_posix() if node else ""
+        return {
+            "node-version": "" if file else node,
+            "node-version-file": file,
+            "node-lockfile": lockfile,
+        }
 
 
-def _row(config: Config, check: Check, os_name: str, python: str, *, dashboard: bool) -> dict:
-    label = []
-    if len(check.os) > 1:
-        label.append(os_name)
-    if len(check.python) > 1:
-        label.append(python)
-    node_file = check.node if check.node and check.node.endswith(".nvmrc") else ""
-    lockfile = (
-        Path(node_file).parent / "package-lock.json" if node_file else Path("package-lock.json")
-    )
-    return {
-        "name": f"{check.name} ({', '.join(label)})" if label else check.name,
-        "check": check.name,
-        "runs-on": OSES[os_name],
-        "python": python,
-        "node-version": "" if node_file else (check.node or ""),
-        "node-version-file": node_file,
-        "node-lockfile": lockfile.as_posix() if check.node else "",
-        "rust": check.rust,
-        "partners": bool(config.partners) and check.stage != "release",
-        "junit": check.junit or "",
-        "cargo-test": check.cargo_test or "",
-        "coverage": check.coverage or "",
-        "dashboard": config.dashboard.project if dashboard and check.dashboard else "",
-        "record": check.dashboard or "",
-        "setup": check.setup or "",
-        "timeout": check.timeout,
-        "cache": "\n".join(check.cache),
-    }
+class Plan:
+    """The jobs of one run."""
+
+    def __init__(self, config: Config, event: Event, *, release: bool = False) -> None:
+        self.config = config
+        self.event = event
+        self.release = release
+
+    @property
+    def stages(self) -> tuple[str, ...]:
+        if self.release:
+            return ("release",)
+        return ("push",) if self.event.quick else ("push", "master")
+
+    def legs(self) -> list[Leg]:
+        """One leg per check, OS and Python."""
+        return [leg for c in self.config.checks if c.stage in self.stages for leg in self._of(c)]
+
+    def _of(self, check: Check) -> list[Leg]:
+        first, *rest = check.python or ("",)
+        pairs = [(name, first) for name in check.os] + [(check.os[0], python) for python in rest]
+        if not (self.event.final or self.release):
+            pairs = [pair for pair in pairs if pair[0] == "linux"]
+        partners = bool(self.config.partners) and check.stage != "release"
+        return [
+            Leg(check, name, python, partners, self._project(check) if i == 0 else "")
+            for i, (name, python) in enumerate(pairs)
+        ]
+
+    def _project(self, check: Check) -> str:
+        """Where CHECK publishes what it measured, if this run is history."""
+        dashboard = self.config.dashboard
+        publishes = dashboard and check.dashboard and self.event.upstream and self.event.master
+        return dashboard.project if dashboard and publishes else ""
