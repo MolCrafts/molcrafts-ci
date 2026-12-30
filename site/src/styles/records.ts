@@ -41,5 +41,11 @@ export const useRecordStyles = makeStyles({
     rowGap: tokens.spacingVerticalM,
   },
   value: { ...typographyStyles.body1Strong, fontVariantNumeric: "tabular-nums" },
+  raw: {
+    ...typographyStyles.caption1,
+    fontFamily: tokens.fontFamilyMonospace,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
   code: { fontFamily: tokens.fontFamilyMonospace, overflowWrap: "anywhere" },
 });

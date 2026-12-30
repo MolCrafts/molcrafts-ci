@@ -134,6 +134,12 @@ def _percent(hit: float, found: float) -> float | None:
     return round(100.0 * hit / found, 1) if found else None
 
 
+def _file_lines(hit: float, found: float) -> dict[str, float]:
+    """The line coverage of one file; nothing for a file without code, which is not 0%."""
+    lines = _percent(hit, found)
+    return {} if lines is None else {"lines": lines}
+
+
 def read_coverage_py(path: Path, *, source_root: Path | None = None) -> dict[str, Any]:
     """coverage.py's JSON report (`--cov-report=json`).
 
@@ -163,11 +169,10 @@ def read_coverage_py(path: Path, *, source_root: Path | None = None) -> dict[str
     out["files"] = [
         {
             "path": _relative(name, source_root),
-            "lines": _percent(
+            **_file_lines(
                 info.get("summary", {}).get("covered_lines", 0),
                 info.get("summary", {}).get("num_statements", 0),
-            )
-            or 0.0,
+            ),
             **_uncovered(info.get("missing_lines", [])),
         }
         for name, info in sorted(data.get("files", {}).items())
@@ -251,7 +256,7 @@ def read_lcov(path: Path, *, source_root: Path | None = None) -> dict[str, Any]:
         "files": [
             {
                 "path": _relative(f["path"], source_root),
-                "lines": _percent(f["_lh"], f["_lf"]) or 0.0,
+                **_file_lines(f["_lh"], f["_lf"]),
                 **_uncovered(f["uncovered"]),
             }
             for f in sorted(files, key=lambda f: f["path"])

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@rstest/core";
 import { readPayload } from "@/lib/payload";
 import {
+  currentSeries,
   type DomainState,
+  deltaOf,
+  type HistoryPoint,
   headlineOf as headline,
   presentationOf,
   summarise,
@@ -53,6 +56,39 @@ describe("headlineOf", () => {
   });
 });
 
+describe("history", () => {
+  const point = (payload: unknown, producer = "pytest"): HistoryPoint => ({
+    entry: entry({ producer }),
+    measure: readPayload(payload).measure,
+    failed: false,
+  });
+  const tests = (passed: number, producer?: string) =>
+    point({ passed, failed: 0, skipped: 0 }, producer);
+  const unread: HistoryPoint = { entry: entry(), measure: null, error: "503", failed: false };
+
+  it("compares the two newest generations", () => {
+    expect(deltaOf([tests(9), tests(10)])).toEqual({ text: "+1", better: true });
+    expect(deltaOf([tests(10)])).toBeNull();
+  });
+  it("states no change across a gap, another producer or another measure", () => {
+    expect(deltaOf([tests(9), unread, tests(10)])).toBeNull();
+    expect(deltaOf([tests(9), tests(4198, "cargo-test")])).toBeNull();
+    expect(deltaOf([point({ totals: { lines: 80 } }), tests(10)])).toBeNull();
+  });
+  it("does not judge a number it does not know", () => {
+    expect(deltaOf([point({ failed: 1 }), point({ failed: 3 })])).toEqual({
+      text: "+2",
+      better: null,
+    });
+  });
+  it("draws one line through one kind of measurement", () => {
+    const rust = [tests(4198, "cargo-test"), unread, tests(4263, "cargo-test")];
+    const series = currentSeries([tests(1071), ...rust]);
+    expect(series.map((p) => p.measure.value)).toEqual([4198, 4263]);
+    expect(currentSeries([unread])).toEqual([]);
+  });
+});
+
 describe("record summaries", () => {
   const mac = entry({ snapshot_id: "mac", profile: "macos-aarch64" });
   const linux = entry({ snapshot_id: "linux" });
@@ -76,7 +112,7 @@ describe("record summaries", () => {
     expect(s.profiles).toEqual(["linux-x86_64", "macos-aarch64"]);
     expect(s.status).toBe("Passed");
     expect(s.history.map((p) => p.entry)).toEqual([older, linux]);
-    expect(s.history[0]?.measure).toBeNull();
+    expect(s.history[0]).toMatchObject({ measure: null, error: "missing body" });
     expect(s.history[1]?.measure?.value).toBe(20);
   });
   it("limits requests after selecting the profile", async () => {
@@ -113,8 +149,6 @@ describe("record summaries", () => {
       "Invalid benchmark": "Unavailable",
       Incomplete: "Warning",
       "No snapshot": "Draft",
-      Pass: "Completed",
-      Fail: "Failed",
       Unverified: "Warning",
     } satisfies Record<DomainState, ReturnType<typeof presentationOf>>))
       expect(presentationOf(state as DomainState)).toBe(presentation);

@@ -103,6 +103,21 @@ def test_verify_reports_duplicates_and_unknown_marks(repo, capsys):
     assert "there twice" in said and "'yes'" in said
 
 
+def test_render_refuses_to_leave_out_a_row(repo, capsys):
+    path = repo / "docs/roadmap/charges.md"
+    path.write_text(CHAPTER + "| PPPM | yes | ○ | |\n", encoding="utf-8")
+    assert run(repo, "render", "--out", str(repo / "out")) == 2
+    assert "'yes'" in capsys.readouterr().err
+    assert not (repo / "out").exists()
+
+
+@pytest.mark.parametrize("evidence", ["..", ".", "/", "proof/../../"])
+def test_evidence_is_inside_the_repository(repo, capsys, evidence):
+    assert run(repo, "mark", "Born <GB>", "cuda=done", "--evidence", evidence) == 2
+    assert "inside this repository" in capsys.readouterr().err
+    assert chapter(repo) == CHAPTER
+
+
 def test_a_row_with_a_bare_bar_counts_and_is_reported(repo, capsys):
     path = repo / "docs/roadmap/charges.md"
     path.write_text(CHAPTER + "| PPPM | ✓ | ✓ | |F| within 1e-5 |\n", encoding="utf-8")

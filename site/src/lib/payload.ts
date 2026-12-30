@@ -102,10 +102,6 @@ export function readTests(payload: unknown): TestsReading | null {
   if (!p) return null;
   const passed = num(p.passed);
   const failed = num(p.failed);
-  // MolRec publishes cases and passes, without separate failure or skip counts.
-  if (typeof p.cases === "number" && passed !== null && !("failed" in p) && !("skipped" in p)) {
-    return { passed, failed: 0, skipped: 0 };
-  }
   const skipped = num(p.skipped);
   if (
     passed === null ||
@@ -159,23 +155,29 @@ function scalar(label: string, v: unknown): ScalarField | null {
  * being dropped — `{"metrics": {"mean_ns": 12.5}}` has to say something.
  */
 export function readScalars(payload: unknown): ScalarField[] {
-  const p = asRecord(payload);
-  if (!p) return [];
-  const out: ScalarField[] = [];
-  for (const [key, value] of Object.entries(p)) {
-    const flat = scalar(key, value);
-    if (flat) {
-      out.push(flat);
-      continue;
-    }
-    const nested = asRecord(value);
-    if (!nested) continue;
-    for (const [childKey, childValue] of Object.entries(nested)) {
-      const child = scalar(`${key}.${childKey}`, childValue);
-      if (child) out.push(child);
-    }
+  return readFields(payload).scalars;
+}
+
+/** What a payload holds that is not a scalar: a list, or an object two levels down. */
+export interface NestedField {
+  label: string;
+  value: unknown;
+}
+
+function readFields(payload: unknown): { scalars: ScalarField[]; nested: NestedField[] } {
+  const scalars: ScalarField[] = [];
+  const nested: NestedField[] = [];
+  const read = (label: string, value: unknown) => {
+    const flat = scalar(label, value);
+    if (flat) scalars.push(flat);
+    else if (Array.isArray(value) ? value.length : asRecord(value)) nested.push({ label, value });
+  };
+  for (const [key, value] of Object.entries(asRecord(payload) ?? {})) {
+    const child = asRecord(value);
+    if (!child) read(key, value);
+    else for (const [name, inner] of Object.entries(child)) read(`${key}.${name}`, inner);
   }
-  return out;
+  return { scalars, nested };
 }
 
 export interface MeasureReading {
@@ -188,9 +190,10 @@ export interface MeasureReading {
    *
    * A property of the measure, not a threshold: a benchmark getting slower is
    * worse whatever the budget is. Thresholds are not in the schema and are not
-   * invented here.
+   * invented here. null for a number this code does not know: it is charted,
+   * but a change is neither an improvement nor a regression.
    */
-  higherIsBetter: boolean;
+  higherIsBetter: boolean | null;
 }
 
 /**
@@ -222,7 +225,7 @@ function measureOf(
 
   const first = fields.find((s) => s.number != null);
   if (!first || first.number == null) return null;
-  return { label: metricLabel(first.label), value: first.number, higherIsBetter: true };
+  return { label: metricLabel(first.label), value: first.number, higherIsBetter: null };
 }
 
 export function readPayload(raw: unknown, producer?: string) {
@@ -231,12 +234,13 @@ export function readPayload(raw: unknown, producer?: string) {
   }
   const tests = readTests(raw);
   const coverage = readCoverage(raw);
-  const fields = readScalars(raw);
+  const { scalars: fields, nested } = readFields(raw);
   return {
     kind: "measurements" as const,
     tests,
     coverage,
     fields,
+    nested,
     measure: measureOf(raw, tests, coverage, fields),
   };
 }

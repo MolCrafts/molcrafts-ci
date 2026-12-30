@@ -2,7 +2,7 @@ import { makeStyles, mergeClasses, tokens, typographyStyles } from "@fluentui/re
 import { ArrowDownRegular, ArrowUpRegular } from "@fluentui/react-icons";
 import { TrendChart } from "@/components/trend-chart";
 import { formatMeasure } from "@/lib/payload";
-import { deltaOf, hasMeasure, type RecordSummary } from "@/lib/record-summary";
+import { currentSeries, deltaOf, type RecordSummary } from "@/lib/record-summary";
 import { RecordLink } from "./record-button";
 import { StatusBadge } from "./status-badge";
 
@@ -37,6 +37,7 @@ const useStyles = makeStyles({
   },
   value: typographyStyles.subtitle1,
   delta: { ...typographyStyles.caption1, display: "inline-flex", alignItems: "center" },
+  unread: { ...typographyStyles.caption1, color: tokens.colorNeutralForeground3 },
   improvement: { color: tokens.colorStatusSuccessForeground1 },
   regression: { color: tokens.colorStatusWarningForeground1 },
 });
@@ -46,9 +47,10 @@ export function RecordTrends({ records }: { records: RecordSummary[] }) {
   return (
     <ul className={styles.trends}>
       {records.map((record) => {
-        const points = record.history.filter(hasMeasure);
+        const points = currentSeries(record.history);
         const current = record.problem ? null : points.at(-1)?.measure;
-        const change = deltaOf(points);
+        const change = deltaOf(record.history);
+        const unread = record.history.filter((point) => point.error).length;
         return (
           <li key={record.record} className={styles.trend}>
             <div className={styles.reading}>
@@ -61,9 +63,14 @@ export function RecordTrends({ records }: { records: RecordSummary[] }) {
                       role="img"
                       className={mergeClasses(
                         styles.delta,
-                        change.better ? styles.improvement : styles.regression,
+                        change.better === true && styles.improvement,
+                        change.better === false && styles.regression,
                       )}
-                      aria-label={`${change.text} (${change.better ? "improved" : "regressed"})`}
+                      aria-label={
+                        change.better === null
+                          ? change.text
+                          : `${change.text} (${change.better ? "improved" : "regressed"})`
+                      }
                     >
                       {change.text.startsWith("+") ? <ArrowUpRegular /> : <ArrowDownRegular />}
                       {change.text.slice(1)}
@@ -76,6 +83,11 @@ export function RecordTrends({ records }: { records: RecordSummary[] }) {
               <StatusBadge state={record.status} />
             ) : (
               current && <TrendChart points={points} />
+            )}
+            {!record.problem && unread > 0 && (
+              <p className={styles.unread}>
+                {unread} of {record.history.length} generations could not be read
+              </p>
             )}
           </li>
         );

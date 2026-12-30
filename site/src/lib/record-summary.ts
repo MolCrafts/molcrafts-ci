@@ -20,8 +20,6 @@ const presentation = {
   "Invalid benchmark": "Unavailable",
   Incomplete: "Warning",
   "No snapshot": "Draft",
-  Pass: "Completed",
-  Fail: "Failed",
   Unverified: "Warning",
 } as const;
 export type DomainState = keyof typeof presentation;
@@ -36,11 +34,13 @@ export interface HistoryPoint {
   entry: IndexEntry;
   /** null when that generation's body is unreadable or carries no scalar. */
   measure: MeasureReading | null;
+  /** Why the body could not be read. */
+  error?: string;
   failed: boolean;
 }
 
 export type MeasuredPoint = HistoryPoint & { measure: MeasureReading };
-export function hasMeasure(point: HistoryPoint): point is MeasuredPoint {
+function hasMeasure(point: HistoryPoint): point is MeasuredPoint {
   return point.measure !== null;
 }
 
@@ -107,17 +107,39 @@ export function headlineOf(payload: Payload): string {
  * Direction is not the same as good. Coverage rising is an improvement and a
  * benchmark's nanoseconds rising is a regression, so the reading carries
  * `higherIsBetter` and the colour follows that rather than the sign.
+ *
+ * Only the generation directly before counts. When its body is unreadable, or
+ * holds another measure or comes from another producer, there is no change to
+ * state: an older number would pass for the previous one.
  */
-export function deltaOf(points: MeasuredPoint[]): { text: string; better: boolean } | null {
-  const now = points.at(-1)?.measure,
-    before = points.at(-2)?.measure;
-  if (!now || !before) return null;
+export function deltaOf(history: HistoryPoint[]): { text: string; better: boolean | null } | null {
+  const [previous, latest] = history.slice(-2);
+  const now = latest?.measure,
+    before = previous?.measure;
+  if (!now || !before || !sameSeries(previous, latest)) return null;
   const diff = now.value - before.value;
   if (diff === 0) return null;
   return {
     text: `${diff > 0 ? "+" : "−"}${formatMeasure(Number(Math.abs(diff).toPrecision(6)), now.unit)}`,
-    better: diff > 0 === now.higherIsBetter,
+    better: now.higherIsBetter === null ? null : diff > 0 === now.higherIsBetter,
   };
+}
+
+function sameSeries(a: HistoryPoint, b: HistoryPoint): boolean {
+  return (
+    a.entry.producer === b.entry.producer &&
+    a.measure?.label === b.measure?.label &&
+    a.measure?.unit === b.measure?.unit
+  );
+}
+
+/** The newest points that measure the same thing, oldest first: what one line may join. */
+export function currentSeries(history: HistoryPoint[]): MeasuredPoint[] {
+  const measured = history.filter(hasMeasure);
+  const latest = measured.at(-1);
+  if (!latest) return [];
+  const same = measured.map((point) => sameSeries(point, latest));
+  return measured.slice(same.lastIndexOf(false) + 1);
 }
 
 /**
@@ -132,6 +154,7 @@ function toHistory(bodies: { entry: IndexEntry; snapshot: Snapshot }[]): History
   return [...bodies].reverse().map(({ entry, snapshot }) => ({
     entry,
     measure: "payload" in snapshot ? snapshot.payload.measure : null,
+    ...("error" in snapshot ? { error: snapshot.error } : {}),
     failed: "payload" in snapshot ? verdictOf(snapshot.payload).status === "Failed" : false,
   }));
 }

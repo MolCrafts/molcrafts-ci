@@ -273,3 +273,19 @@ class TestGithubSource:
         assert source.repository == "MolCrafts/molrs"
         assert source.commit == "abc123"
         assert source.workflow_run == 42
+
+
+def test_a_file_without_code_has_no_line_coverage(tmp_path) -> None:
+    """Zero of zero is not 0%: the dashboard would show it as untested."""
+    python = tmp_path / "coverage.json"
+    empty = {"summary": {"covered_lines": 0, "num_statements": 0}, "missing_lines": []}
+    untested = {"summary": {"covered_lines": 0, "num_statements": 2}, "missing_lines": [1, 2]}
+    totals = {"covered_lines": 0, "num_statements": 2}
+    python.write_text(json.dumps({"totals": totals, "files": {"a.py": empty, "b.py": untested}}))
+    rust = tmp_path / "lcov.info"
+    rust.write_text(
+        "SF:a.py\nLF:0\nLH:0\nend_of_record\nSF:b.py\nDA:1,0\nLF:2\nLH:0\nend_of_record\n"
+    )
+    for files in (read_coverage_py(python)["files"], read_lcov(rust)["files"]):
+        assert "lines" not in files[0]
+        assert files[1]["lines"] == 0.0

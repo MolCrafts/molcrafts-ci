@@ -29,8 +29,8 @@ describe("readTests", () => {
     expect(readTests(TESTS)).toEqual({ passed: 418, failed: 0, skipped: 0 });
   });
 
-  it("keeps MolRec's recorded passes separate from its case count", () => {
-    expect(readTests({ cases: 46, passed: 45 })).toEqual({ passed: 45, failed: 0, skipped: 0 });
+  it("does not call a run passed when it publishes no failed count", () => {
+    expect(readTests({ cases: 46, passed: 45 })).toBeNull();
   });
   it("requires the published failed count", () => {
     expect(readTests({ failures: 2 })).toBeNull();
@@ -87,6 +87,7 @@ describe("readMeasure", () => {
     expect(readPayload(BENCH_PYTEST).measure?.higherIsBetter).toBe(false);
     expect(readPayload(REGRESSION).measure?.higherIsBetter).toBe(false);
     expect(readPayload(COVERAGE).measure?.higherIsBetter).toBe(true);
+    expect(readPayload({ failed: 3, passed: 4 }).measure?.higherIsBetter).toBeNull();
   });
 
   it("returns null when a producer publishes no number", () => {
@@ -109,6 +110,25 @@ describe("readScalars", () => {
     expect(readScalars(MOLREC)).toEqual([
       { label: "schema_version", value: "0.1.0", number: null },
     ]);
+  });
+});
+
+describe("nested fields", () => {
+  const nested = (raw: unknown) => {
+    const payload = readPayload(raw);
+    return payload.kind === "measurements" ? payload.nested : null;
+  };
+  it("keeps every list and deeper object a producer publishes", () => {
+    const failures = [{ case_id: "a", detail: "why" }];
+    expect(nested({ passed: 2, failed: 1, skipped: 0, failures })).toEqual([
+      { label: "failures", value: failures },
+    ]);
+    expect(nested({ metrics: { mean_ns: 1, bins: { a: 1 } } })).toEqual([
+      { label: "metrics.bins", value: { a: 1 } },
+    ]);
+  });
+  it("leaves out what is empty", () => {
+    expect(nested({ failures: [], note: null })).toEqual([]);
   });
 });
 
