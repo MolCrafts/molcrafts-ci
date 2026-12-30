@@ -8,10 +8,11 @@ from argparse import ArgumentParser, Namespace
 
 from molcrafts_ci.cli.base import Command
 from molcrafts_ci.config import Config
+from molcrafts_ci.log import stderr
 from molcrafts_ci.plan import Event, Plan
 from molcrafts_ci.push import PrePush
 from molcrafts_ci.run import Runner
-from molcrafts_ci.workspace import Workspace, stderr
+from molcrafts_ci.workspace import Workspace
 
 
 class PushCommand(Command):

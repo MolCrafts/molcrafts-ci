@@ -8,12 +8,12 @@ import re
 import time
 import tomllib
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from molcrafts_ci.config import TEST_WORKFLOWS
 from molcrafts_ci.git import Git
-from molcrafts_ci.workspace import Log, stderr
+from molcrafts_ci.log import Log, stderr
 
 VERSION_LINE = re.compile(r'^(?P<lead>\s*(?:__version__|version)\s*=\s*)"(?P<version>[^"]+)"', re.M)
 PATIENCE = 90 * 60  # seconds to wait for ci
@@ -59,7 +59,7 @@ class Release:
     ref: str
     repository: str
     sha: str
-    token: str
+    token: str = field(repr=False)
     log: Log = stderr
 
     @classmethod
@@ -88,7 +88,8 @@ class Release:
         """Return once the newest `ci` run of the commit succeeded; raise if it did not."""
         short, deadline = self.sha[:7], time.monotonic() + timeout
         while True:
-            latest = max(self.ci_runs(), key=lambda run: run["created_at"], default=None)
+            runs = sorted(self.ci_runs(), key=lambda run: run["created_at"])
+            latest = runs[-1] if runs else None
             if latest and latest["status"] == "completed":
                 if latest["conclusion"] != "success":
                     raise RuntimeError(f"{short}: ci {latest['conclusion']}: {latest['html_url']}")

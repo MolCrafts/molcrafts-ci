@@ -16,8 +16,8 @@ from pathlib import Path
 
 from molcrafts_ci.config import TEST_WORKFLOWS, Check, Config
 from molcrafts_ci.git import Git
+from molcrafts_ci.log import Log, stderr
 from molcrafts_ci.run import Runner
-from molcrafts_ci.workspace import Log, stderr
 
 BUDGET = 300  # seconds for all checks of one push
 NOT_FOUND = 127  # what a shell returns for a command that does not exist

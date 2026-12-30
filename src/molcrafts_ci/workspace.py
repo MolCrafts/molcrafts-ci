@@ -11,18 +11,11 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import sys
-from collections.abc import Callable
 from pathlib import Path
 
 from molcrafts_ci.config import Config, Partner
 from molcrafts_ci.git import Git
-
-Log = Callable[[str], None]
-
-
-def stderr(message: str) -> None:
-    print(message, file=sys.stderr, flush=True)
+from molcrafts_ci.log import Log, stderr
 
 
 class Workspace:

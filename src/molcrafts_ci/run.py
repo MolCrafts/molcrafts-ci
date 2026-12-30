@@ -19,7 +19,8 @@ from pathlib import Path
 
 from molcrafts_ci.config import Check, Config
 from molcrafts_ci.git import Git
-from molcrafts_ci.workspace import Log, Workspace, stderr
+from molcrafts_ci.log import Log, stderr
+from molcrafts_ci.workspace import Workspace
 
 
 def bash_executable() -> str:

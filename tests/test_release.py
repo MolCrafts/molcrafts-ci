@@ -139,6 +139,14 @@ def test_wait_for_ci_reads_the_newest_run(released) -> None:
     released([ci("completed", "success", "2"), ci("completed", "failure", "1")]).wait_for_ci()
 
 
+def test_wait_for_ci_takes_the_last_of_runs_made_in_one_second(released) -> None:
+    released([ci("completed", "failure"), ci("completed", "success")]).wait_for_ci()
+
+
+def test_a_release_does_not_show_its_token() -> None:
+    assert "secret" not in repr(Release("1.0.0", "", "r", "s", "secret"))
+
+
 def test_wait_for_ci_fails_on_a_failed_run(released) -> None:
     with pytest.raises(RuntimeError, match="ci failure: https://"):
         released([ci("completed", "failure")]).wait_for_ci()

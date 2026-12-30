@@ -174,6 +174,8 @@ class Drawing:
             if listed:
                 name = self.config.chapters.get(stem) or self._title(items[0].path)
                 chapters.append({"id": stem, "name": name, "items": listed})
+        if not chapters:
+            raise RoadmapError(f"no rows under {' and '.join(columns)} in {SOURCE}")
         some = "One backend" if len(columns) == 2 else "Some"
         return {
             "schema": "molcrafts.roadmap/1",

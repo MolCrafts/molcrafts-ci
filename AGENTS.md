@@ -21,8 +21,8 @@ check/push/release CLI, and the dashboard site (`site/`).
 
 `src/molcrafts_ci`, one class per responsibility:
 
-- `cli/`: one `Command` per subcommand; arguments and printing only. A new
-  subcommand is a class listed in `COMMANDS`.
+- `cli/`: one `Command` per subcommand; its arguments and what it prints
+  or writes. A new subcommand is a class listed in `COMMANDS`.
 - `config.py` `Config`: `.github/ci.toml`; `git.py` `Git`; `workspace.py`
   `Workspace`: the partners
 - `run.py` `Runner`: runs checks; `push.py` `PrePush`: the hook; `plan.py` `Plan`:
