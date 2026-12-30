@@ -53,8 +53,12 @@ def select(config: Config, names: Iterable[str]) -> list[Check]:
     return [c for c in config.checks if c.stage != "release"]
 
 
-def _environment(config: Config) -> dict[str, str]:
-    env = workspace.clean_git_env() | config.env
+def _environment(config: Config, check: Check, python: str | None = None) -> dict[str, str]:
+    """The variables of CHECK. Without PYTHON it gets the first one it declares."""
+    declared = {"UV_PYTHON": check.python[0]} if check.python else {}
+    env = declared | workspace.clean_git_env() | config.env
+    if python:
+        env["UV_PYTHON"] = python
     # Checks run in the repository's own environment, not in the one molci
     # happens to be installed in (uvx, a hook's tool venv).
     env.pop("VIRTUAL_ENV", None)
@@ -79,10 +83,8 @@ def run_checks(
         return 0
     if config.partners and any(c.stage != "release" for c in checks):
         workspace.require(root, config, log=log)
-    env = _environment(config)
-    if python:
-        env["UV_PYTHON"] = python
     for check in checks:
+        env = _environment(config, check, python)
         log(f"== {check.name}")
         for command in check.run:
             log(f"$ {command}")
@@ -94,7 +96,8 @@ def run_checks(
     return 0
 
 
-def _git(root: Path, *args: str) -> str:
+def _git(root: Path, *args: str) -> str | None:
+    """What git prints; None when it fails, which is not the same as nothing."""
     done = subprocess.run(
         ["git", *args],
         cwd=root,
@@ -102,18 +105,29 @@ def _git(root: Path, *args: str) -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="surrogateescape",
         check=False,
     )
-    return done.stdout.strip() if done.returncode == 0 else ""
+    return done.stdout.strip() if done.returncode == 0 else None
 
 
 def changed(root: Path) -> list[str] | None:
     """The files this push changes; None when that is unknown (then all did)."""
-    old = os.environ.get("PRE_COMMIT_FROM_REF") or _git(root, "merge-base", "HEAD", "origin/dev")
+    from_ref = os.environ.get("PRE_COMMIT_FROM_REF", "")
     new = os.environ.get("PRE_COMMIT_TO_REF") or "HEAD"
+    if not from_ref or not from_ref.strip("0"):
+        old = (
+            _git(root, "merge-base", new, "origin/dev")
+            or _git(root, "merge-base", new, "origin/master")
+            or _git(root, "merge-base", new, "origin/main")
+        )
+    else:
+        old = from_ref
     if not old or not _git(root, "rev-parse", "--verify", "--quiet", f"{old}^{{commit}}"):
         return None
-    return _git(root, "diff", "--name-only", old, new).splitlines()
+    # A moved file changes both of its folders; -z keeps git from quoting names.
+    listed = _git(root, "diff", "--name-only", "--no-renames", "-z", old, new)
+    return None if listed is None else [name for name in listed.split("\0") if name]
 
 
 def affected(check: Check, files: list[str] | None) -> bool:
@@ -131,6 +145,8 @@ def push(
 ) -> int:
     """The pre-push hook: the push checks this change affects, within BUDGET seconds."""
     pushed = os.environ.get("PRE_COMMIT_TO_REF", "HEAD")
+    if not pushed.strip("0"):
+        return 0
     if _git(root, "rev-parse", f"{pushed}^{{commit}}") != _git(root, "rev-parse", "HEAD"):
         log("molci: the pushed commit is not checked out, so nothing is tested; master tests it")
         return 0
@@ -138,15 +154,16 @@ def push(
     checks = [c for c in config.checks if c.stage == "push" and affected(c, files)]
     if checks:
         workspace.fetch(root, config, log=log)
-    logs = Path(_git(root, "rev-parse", "--absolute-git-dir")) / "molci"
+    git_dir = _git(root, "rev-parse", "--absolute-git-dir")
+    if git_dir is None:
+        raise RuntimeError(f"{root.resolve()} is not in a git repository")
+    logs = Path(git_dir) / "molci"
     logs.mkdir(exist_ok=True)
-    env = _environment(config)
     end = time.monotonic() + budget
     for i, check in enumerate(checks):
         start = time.monotonic()
         output = logs / f"{check.name}.log"
-        python = {"UV_PYTHON": check.python[0]} if check.python else {}
-        code = _limited(root, python | env, check, output, end - start)
+        code = _limited(root, _environment(config, check), check, output, end - start)
         if code is None:
             names = ", ".join(c.name for c in checks[i:])
             log(f"molci: stopped after {budget:.0f} s: {names}; master tests it")

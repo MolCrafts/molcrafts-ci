@@ -3,7 +3,8 @@
 - A push to master, or a tag, runs every check on every OS. It is the final test
   of what the pre-push hooks let through.
 - A pull request that reaches this point is from a fork or Dependabot (ci.yml
-  skips the others). Its push checks run on Linux, all of them.
+  skips the others), or goes into master. The first gets the push checks on
+  Linux, all of them; the second every check on Linux, before the merge.
 - A manual run is every check on Linux.
 - Each OS runs the first Python of a check; any further Python runs on the
   first OS only.
@@ -27,6 +28,7 @@ class Event:
     name: str
     ref: str
     upstream: bool = True  # in MolCrafts, not in a fork
+    base: str = ""  # the branch a pull request goes into
 
     @property
     def final(self) -> bool:
@@ -37,7 +39,8 @@ class Event:
 
 def legs(config: Config, event: Event, *, release: bool = False) -> list[dict[str, Any]]:
     """The matrix rows: one per check, OS and Python."""
-    stages = ("push",) if event.name == "pull_request" else ("push", "master")
+    quick = event.name == "pull_request" and event.base != "master"
+    stages = ("push",) if quick else ("push", "master")
     if release:
         stages = ("release",)
     publishing = bool(config.dashboard and event.upstream and event.ref == "refs/heads/master")

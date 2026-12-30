@@ -137,6 +137,18 @@ class TestIngest:
         assert main([*args, "--if-exists", "skip"]) == 0
         assert [r["status"] for r in read_lines(capsys)] == ["skipped"]
 
+    def test_a_rerun_that_replaces_a_result_is_ingested(self, tmp_path: Path, capsys) -> None:
+        path = write_snapshot_file(tmp_path, "tests")
+        args = ["ingest", str(path), "--project", "molpy", "--data-root", str(tmp_path / "data")]
+        args += ["--if-exists", "skip"]
+        for attempt in (1, 2, 2):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["manifest"]["source"] |= {"workflow_run": 7, "run_attempt": attempt}
+            data["manifest"]["source"]["timestamp"] = f"2026-01-0{attempt}T00:00:00Z"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            assert main(args) == 0
+        assert [r["status"] for r in read_lines(capsys)] == ["ingested", "ingested", "skipped"]
+
     def test_untracked_is_an_error_unless_the_caller_opts_out(self, tmp_path: Path, capsys) -> None:
         path = write_snapshot_file(tmp_path, "tests", tracked=False)
         data_root = tmp_path / "data"

@@ -4,11 +4,12 @@ name: ci
 # the repository's own .github/ci.toml; this file only runs it. Another
 # repository calls it from its .github/workflows/test.yml (docs/ci.md).
 #
-# The pre-push hooks test what goes to dev, so a pull request from the same
-# repository runs nothing here: its `result` is a skipped job, which GitHub
+# The pre-push hooks test what goes to dev, so a pull request into dev from the
+# same repository runs nothing here: its `result` is a skipped job, which GitHub
 # counts as passed. Pull requests from forks and Dependabot get the push checks
-# on Linux. A push to master gets every check, on Linux first, then on macOS and
-# Windows.
+# on Linux. A pull request into master gets every check on Linux before the merge,
+# whoever opens it. A push to master gets every check, on Linux first, then on
+# macOS and Windows.
 #
 # molcrafts-ci runs the same file itself. `$/actions/...` is the Action from
 # the same commit as this workflow, whoever calls it.
@@ -33,6 +34,7 @@ jobs:
   plan:
     if: >-
       github.event_name != 'pull_request' ||
+      github.base_ref == 'master' ||
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest

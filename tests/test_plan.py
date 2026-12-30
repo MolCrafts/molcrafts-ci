@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from molcrafts_ci.config import parse
 from molcrafts_ci.plan import Event, legs
@@ -61,6 +62,17 @@ def test_master_and_tags_run_every_leg(event: Event) -> None:
 
 def test_a_pull_request_gets_the_push_checks_on_linux() -> None:
     assert names(legs(CONFIG, Event("pull_request", "refs/pull/1/merge"))) == LINUX
+
+
+def test_a_pull_request_into_master_gets_every_check_on_linux() -> None:
+    event = Event("pull_request", "refs/pull/1/merge", base="master")
+    assert names(legs(CONFIG, event)) == ["lint", *LINUX]
+
+
+def test_the_workflow_does_not_skip_a_pull_request_into_master() -> None:
+    path = Path(__file__).parent.parent / ".github/workflows/ci.yml"
+    condition = yaml.safe_load(path.read_text("utf-8"))["jobs"]["plan"]["if"]
+    assert "github.base_ref == 'master' ||" in condition
 
 
 def test_a_manual_run_is_every_check_on_linux() -> None:

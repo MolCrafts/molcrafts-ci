@@ -5,6 +5,15 @@
 python = "3.12"
 
 [check.repo]
+paths = [
+  "pyproject.toml",
+  "uv.lock",
+  "requirements-runtime.txt",
+  "scripts/check_repo.py",
+  "actions/*",
+  ".github/workflows/*",
+  "site/src/*",
+]
 run = [
   "uv lock --check",
   "uv export --locked --no-dev --no-hashes --no-emit-project --no-header --no-annotate | diff - requirements-runtime.txt",

@@ -14,8 +14,9 @@ on the [dashboard](site). A failing job should tell you what to rerun locally.
 | --- | --- | --- |
 | Commit | The file hooks, on the staged files | Your machine |
 | Push | The checks whose files changed, 5 minutes at most | Your machine |
-| Pull request from the same repository | Nothing: the push already ran it | |
-| Pull request from a fork | The push checks | GitHub, Linux |
+| Pull request into `dev`, same repository | Nothing: the push already ran it | |
+| Pull request into `dev`, from a fork | The push checks | GitHub, Linux |
+| Pull request into `master` | Every check | GitHub, Linux |
 | `master` | Every check, on Linux, then on macOS and Windows | GitHub |
 
 `.github/ci.toml` lists the checks. See [the guide](docs/ci.md), which also says
@@ -112,7 +113,7 @@ npm --prefix site run build
 ## Contributing
 
 Changes are submitted as pull requests against the `dev` branch. A change reaches
-the other repositories when `v1` moves: `git push origin origin/dev:v1`.
+the other repositories when `v1` moves, see [the guide](docs/ci.md).
 
 ## License
 
