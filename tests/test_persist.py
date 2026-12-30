@@ -79,6 +79,28 @@ class TestIngestSnapshot:
         assert entry["timestamp"] == original.manifest.source.timestamp
         assert read_snapshot(path) == original
 
+    @pytest.mark.parametrize(("attempt", "passed"), [(2, 10), (1, 9)])
+    def test_a_later_attempt_of_the_same_run_replaces_the_result(
+        self, tmp_path, attempt, passed
+    ) -> None:
+        def result(attempt: int, passed: int) -> Snapshot:
+            snap = make_snapshot(record="tests")
+            snap.manifest.source.workflow_run = 7
+            snap.manifest.source.run_attempt = attempt
+            snap.manifest.source.timestamp = f"2026-01-0{attempt}T00:00:00Z"
+            snap.payload = {"passed": passed, "failed": 10 - passed}
+            return snap
+
+        ingest_snapshot(tmp_path, "molpy", result(1, 9), if_exists="skip")
+        path = ingest_snapshot(tmp_path, "molpy", result(attempt, 10), if_exists="skip")
+
+        assert read_snapshot(path).payload["passed"] == passed
+        (entry,) = SnapshotIndex(tmp_path).entries("molpy", "tests")
+        assert entry["timestamp"] == f"2026-01-0{attempt}T00:00:00Z"
+        # A late upload of the first attempt does not bring the failure back.
+        ingest_snapshot(tmp_path, "molpy", result(1, 0), if_exists="skip")
+        assert read_snapshot(path).payload["passed"] == passed
+
     @pytest.mark.parametrize("field", ["project", "record", "profile", "commit"])
     @pytest.mark.parametrize("unsafe", ["../escape", "/escape", r"..\escape", "C:escape"])
     def test_rejects_unsafe_snapshot_components(self, tmp_path, field, unsafe) -> None:

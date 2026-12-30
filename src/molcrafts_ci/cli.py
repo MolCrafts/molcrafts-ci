@@ -92,10 +92,12 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
             # and its producer still wants the rest of the run to go green.
             return {**common, "status": "untracked"}
         # The index is the published history, so "already there" means indexed,
-        # not merely a file on disk.
-        indexed = index.has(args.project, snap.manifest.record, snap.snapshot_id())
+        # not merely a file on disk. A re-run changes the entry it replaces.
+        key = (args.project, snap.manifest.record, snap.snapshot_id())
+        before = index.get(*key)
         out = ingest_snapshot(data_root, args.project, snap, if_exists=args.if_exists)
-        return {**common, "status": "skipped" if indexed else "ingested", "stored": str(out)}
+        status = "skipped" if index.get(*key) == before else "ingested"
+        return {**common, "status": status, "stored": str(out)}
 
     return _each(args.path, handle)
 
@@ -174,6 +176,7 @@ def _cmd_plan(args: argparse.Namespace) -> int:
         name=env.get("GITHUB_EVENT_NAME", ""),
         ref=env.get("GITHUB_REF", ""),
         upstream=env.get("GITHUB_REPOSITORY_OWNER", "") == "MolCrafts",
+        base=env.get("GITHUB_BASE_REF", ""),
     )
     rows = plan.legs(config, event, release=args.release)
     # macOS and Windows jobs start only after the Linux ones passed.
