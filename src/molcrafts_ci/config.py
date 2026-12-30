@@ -9,7 +9,7 @@
     rust = true                            # rust-toolchain.toml of this repo and partners
 
     [partners]                             # optional; without it dependencies
-    molrs = "MolCrafts/molrs@dev"          # resolve normally (PyPI, crates.io)
+    molrs = "MolCrafts/molrs@v0.20.0"      # resolve normally (PyPI, crates.io)
 
     [check.test]
     run = "uv run pytest"                  # a command, or a list of commands
