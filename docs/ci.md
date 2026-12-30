@@ -100,6 +100,38 @@ into master it is the result of every check on Linux.
 
 ## Partners
 
-`[partners]` names repositories to check out next to this one, at a branch, tag
-or commit: `molrs = "MolCrafts/molrs@dev"`. `molci partners` fetches the missing
-ones, and so does a push; an existing checkout is used as it is.
+`[partners]` names repositories to check out next to this one, by version:
+`mollog = "MolCrafts/mollog@v1.3.1"`. `molci partners` fetches the missing ones,
+and so does a push; an existing checkout is used as it is.
+
+For work that is not released yet, tag the partner's `dev` commit with the coming
+version and a number, without the `v`, which would start a release:
+`git tag 0.20.1-dev.1 && git push origin 0.20.1-dev.1`. Never move such a tag; make
+the next one. A branch (`@dev`) is for data that is always wanted at its newest, and
+a commit works too.
+
+## Releases
+
+`release.yml` runs on a `v*` tag; started by hand it is a dry run. A Python package
+calls [python-release.yml](../.github/workflows/python-release.yml) and uploads its
+`dist` artifact, as [release.yml](../.github/workflows/release.yml) here does. Any
+other repository starts with a job that every upload needs:
+
+```yaml
+  guard:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: MolCrafts/molcrafts-ci/actions/setup-molci@v1
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: molci release-ready --version-file pyproject.toml
+```
+
+An upload job has `if: github.event_name == 'push' && github.repository_owner == 'MolCrafts'`,
+so that a dry run started on a tag uploads nothing either.
