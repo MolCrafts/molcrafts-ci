@@ -45,6 +45,12 @@ class Git:
         done = subprocess.run(["git", *args], cwd=self.root, env=self.environment(), check=False)
         return done.returncode == 0
 
+    def clean_tree(self) -> str | None:
+        """The files of HEAD as one hash; None when a tracked file differs from it."""
+        if self.read("status", "--porcelain", "--untracked-files=no") != "":
+            return None
+        return self.read("rev-parse", "HEAD^{tree}")
+
     def describe(self) -> str:
         """`dev @ 1a2b3c4` for a checkout, or why it is not one."""
         if not (self.root / ".git").exists():

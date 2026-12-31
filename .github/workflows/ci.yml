@@ -6,10 +6,8 @@ name: ci
 #
 # The pre-push hooks test what goes to dev, so a pull request into dev from the
 # same repository runs nothing here: its `result` is a skipped job, which GitHub
-# counts as passed. Pull requests from forks and Dependabot get the push checks
-# on Linux. A pull request into master gets every check on Linux before the merge,
-# whoever opens it. A push to master gets every check, on Linux first, then on
-# macOS and Windows.
+# counts as passed. Any other pull request gets every check on Linux. A push to
+# master gets every check, on Linux first, then on macOS.
 #
 # molcrafts-ci runs the same file itself. `$/actions/...` is the Action from
 # the same commit as this workflow, whoever calls it.
@@ -96,7 +94,7 @@ jobs:
         uses: $/actions/setup-wasm
 
       - if: matrix.node-version != '' || matrix.node-version-file != ''
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           node-version-file: ${{ matrix.node-version-file }}
@@ -106,14 +104,14 @@ jobs:
           package-manager-cache: ${{ hashFiles(matrix.node-lockfile) != '' }}
 
       - if: matrix.go-version != '' || matrix.go-version-file != ''
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: ${{ matrix.go-version }}
           go-version-file: ${{ matrix.go-version-file }}
           cache: ${{ hashFiles('go.sum') != '' }}
 
       - if: matrix.cache != ''
-        uses: actions/cache@v5.1.0
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ matrix.cache }}
           key: ${{ matrix.check }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
@@ -166,7 +164,7 @@ jobs:
           upload-artifact: "false"
           ssh-key: ${{ secrets.MOLCRAFTS_CI_SSH_KEY }}
 
-  # The same checks on macOS and Windows, on master only (molci plan), once
+  # The same checks on macOS, on master only (molci plan), once
   # every Linux check passed.
   ports:
     name: ${{ matrix.name }}
@@ -197,7 +195,7 @@ jobs:
           CHECKS: ${{ needs.check.result }}
           PORTS: ${{ needs.ports.result }}
         run: |
-          echo "plan: $PLAN, Linux: $CHECKS, macOS and Windows: $PORTS"
+          echo "plan: $PLAN, Linux: $CHECKS, macOS: $PORTS"
           [ "$PLAN" = success ] || exit 1
           for result in "$CHECKS" "$PORTS"; do
             [ "$result" = success ] || [ "$result" = skipped ] || exit 1

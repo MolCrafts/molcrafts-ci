@@ -1,8 +1,8 @@
-"""`molci push`, the pre-push hook: quick rather than complete, master tests everything.
+"""`molci push`, the pre-push hook: what GitHub would call broken does not get there.
 
-It runs the push checks whose `paths` changed and gives them BUDGET seconds in
-all. A check that fails stops the push. One that runs out of time, or lacks a
-tool on this machine, does not; it is named and left to master.
+It runs every check the pushed files can break, with every Python, to the end.
+A failure, a missing tool and a check that hangs all stop the push. A check that
+passed on exactly these files is not repeated (passed.py).
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import json
 import os
 import subprocess
 import time
-from collections.abc import Sequence
 from pathlib import Path
 
 from molcrafts_ci.config import TEST_WORKFLOWS, Check, Config
@@ -19,7 +18,7 @@ from molcrafts_ci.git import Git
 from molcrafts_ci.log import Log, stderr
 from molcrafts_ci.run import Runner
 
-BUDGET = 300  # seconds for all checks of one push
+MINUTE = 60
 NOT_FOUND = 127  # what a shell returns for a command that does not exist
 TAIL = 40  # lines of a failed check to print
 
@@ -27,12 +26,9 @@ TAIL = 40  # lines of a failed check to print
 class PrePush:
     """One push, as pre-commit describes it in PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF."""
 
-    def __init__(
-        self, root: Path, config: Config, *, budget: float = BUDGET, log: Log = stderr
-    ) -> None:
+    def __init__(self, root: Path, config: Config, *, log: Log = stderr) -> None:
         self.root = root
         self.config = config
-        self.budget = budget
         self.log = log
         self.git = Git(root)
         self.runner = Runner(root, config, log=log)
@@ -43,26 +39,24 @@ class PrePush:
         """Test what this push changes; 1 when that must not be pushed."""
         if not self.new.strip("0"):  # the remote branch is deleted
             return 0
+        if self.git.read("branch", "--remotes", "--contains", self.new):
+            return 0  # it was tested when it got there
         if self._commit(self.new) != self._commit("HEAD"):
-            self.log(
-                "molci: the pushed commit is not checked out, so nothing is tested; master tests it"
-            )
-            return 0
-        checks = self.checks()
+            self.log("molci: the pushed commit is not the current one; check it out to test it")
+            return 1
+        if missing := self.git.read("ls-files", "--others", "--exclude-standard"):
+            names = ", ".join(missing.splitlines()[:5])
+            self.log(f"molci: not committed, so GitHub will not have it: {names}")
+        checks = self.config.affected_by(self.changed())
         if checks:
             self.runner.workspace.fetch()
-        if not self._passed(checks):
-            return 1
-        if not checks:
+        else:
             self.log("molci: no check is affected by this push")
+        if not all(map(self._passed, checks)):
+            return 1
         if red := self.red_master():
             self.log(f"molci: master is red, fix that first: {red}")
         return 0
-
-    def checks(self) -> list[Check]:
-        """The push checks this push affects."""
-        files = self.changed()
-        return [c for c in self.config.checks if c.stage == "push" and c.affected_by(files)]
 
     def changed(self) -> list[str] | None:
         """The files this push changes; None when that is unknown (then all did)."""
@@ -99,36 +93,34 @@ class PrePush:
                 return base
         return None
 
-    def _logs(self) -> Path:
-        git_dir = self.git.read("rev-parse", "--absolute-git-dir")
-        if git_dir is None:
+    def _passed(self, check: Check) -> bool:
+        """Run CHECK unless there is no need to; whether it lets the push through."""
+        if check.github_only:
+            self.log(f"molci: {check.name} runs on GitHub only: {check.github_only}")
+            return True
+        if self.runner.passed.knows(check):
+            self.log(f"molci: {check.name} passed before on these files")
+            return True
+        logs = self.runner.passed.directory()
+        if logs is None:
             raise RuntimeError(f"{self.root.resolve()} is not in a git repository")
-        logs = Path(git_dir) / "molci"
-        logs.mkdir(exist_ok=True)
-        return logs
-
-    def _passed(self, checks: Sequence[Check]) -> bool:
-        """Run CHECKS until one fails or the time is over; whether none failed."""
-        logs, end = self._logs(), time.monotonic() + self.budget
-        for i, check in enumerate(checks):
-            start = time.monotonic()
-            output = logs / f"{check.name}.log"
-            code = self.runner.run_limited(check, output, end - start)
-            if code is None:
-                names = ", ".join(c.name for c in checks[i:])
-                self.log(f"molci: stopped after {self.budget:.0f} s: {names}; master tests it")
-                return True
-            if code == NOT_FOUND:
-                last = output.read_text("utf-8", "replace").strip().splitlines()[-1]
-                self.log(f"molci: skipped {check.name}, a tool is missing; master tests it: {last}")
-            elif code:
+        start, output = time.monotonic(), logs / f"{check.name}.log"
+        for python in check.pythons:
+            code = self.runner.run_limited(check, python, output, check.timeout * MINUTE)
+            if code != 0:
                 self._explain(check, code, output)
                 return False
-            else:
-                self.log(f"molci: {check.name} passed in {time.monotonic() - start:.0f} s")
+        self.runner.passed.add(check)
+        self.log(f"molci: {check.name} passed in {time.monotonic() - start:.0f} s")
         return True
 
-    def _explain(self, check: Check, code: int, output: Path) -> None:
+    def _explain(self, check: Check, code: int | None, output: Path) -> None:
         self.log("\n".join(output.read_text("utf-8", "replace").splitlines()[-TAIL:]))
-        self.log(f"molci: {check.name} failed (exit {code}); all output: {output}")
-        self.log(f"molci: repeat it with `molci check {check.name}`")
+        if code is None:
+            why = f"did not end within {check.timeout} minutes"
+        elif code == NOT_FOUND:
+            why = "needs a tool this machine does not have; install it"
+        else:
+            why = f"failed (exit {code})"
+        self.log(f"molci: {check.name} {why}; all output: {output}")
+        self.log(f"molci: repeat it with `molci check {check.name}`, then push again")

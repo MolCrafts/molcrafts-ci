@@ -1,12 +1,12 @@
-# On commit: the staged files only. On push: the same hooks on the pushed files,
-# then the checks of .github/ci.toml that the push affects. master tests the rest.
+# On commit: the staged files. On push: the pushed files, then every check of
+# .github/ci.toml that the push can break. GitHub repeats them.
 default_install_hook_types: [pre-commit, pre-push]
 default_stages: [pre-commit, pre-push]
 fail_fast: true
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -17,7 +17,7 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=512]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.0
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         files: ^(src|tests|scripts|actions)/

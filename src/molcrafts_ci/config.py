@@ -15,14 +15,14 @@
 
     [check.test]
     run = "uv run pytest"                  # a command, or a list of commands
-    stage = "push"                         # push: the pre-push hook and master;
-                                           # master: only there; release: a tag
-    paths = ["src/*", "tests/*"]           # push: skip unless one of these changed
-                                           # (`*` also crosses folders; default: any)
+    paths = ["src/*", "tests/*"]           # `molci push` skips it unless one of these
+                                           # changed (`*` also crosses folders; default:
+                                           # any), or a file that no check names
+    github-only = "needs Docker"           # why this machine cannot run it; rare
     setup = "scripts/ci-setup.sh"          # GitHub only, before `run`; gets no [env]
-    timeout = 30                           # GitHub only: minutes
+    timeout = 30                           # minutes; longer is a failure
     cache = ["build/ccache"]               # GitHub only: kept from run to run
-    os = ["linux", "macos", "windows"]     # default: linux
+    os = ["linux", "macos"]                # on GitHub; default: linux
     junit = ".ci-out/junit.xml"            # optional: summarised in the run
     cargo-test = ".ci-out/cargo-test.log"  # optional, instead of junit
     coverage = ".ci-out/coverage.json"     # optional: coverage.py JSON or LCOV
@@ -54,8 +54,7 @@ from pathlib import Path
 from typing import Any
 
 CONFIG_PATH = Path(".github") / "ci.toml"
-STAGES = ("push", "master", "release")
-OSES = {"linux": "ubuntu-latest", "macos": "macos-latest", "windows": "windows-latest"}
+OSES = {"linux": "ubuntu-latest", "macos": "macos-latest"}
 # A repository names its workflow `test`; molcrafts-ci runs the shared `ci` itself.
 TEST_WORKFLOWS = ("test", "ci")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -83,8 +82,8 @@ class Partner:
 class Check:
     name: str
     run: tuple[str, ...]
-    stage: str = "push"
     paths: tuple[str, ...] = ()
+    github_only: str | None = None
     setup: str | None = None
     timeout: int = 30
     cache: tuple[str, ...] = ()
@@ -99,11 +98,14 @@ class Check:
     coverage: str | None = None
     dashboard: str | None = None
 
-    def affected_by(self, files: Sequence[str] | None) -> bool:
-        """Whether a change of FILES (None: unknown, so of any) can change the result."""
-        if files is None or not self.paths or CONFIG_PATH.as_posix() in files:
-            return True
-        return any(fnmatchcase(f, pattern) for f in files for pattern in self.paths)
+    @property
+    def pythons(self) -> tuple[str, ...]:
+        """The Pythons to run it with, one after the other; "" is whichever there is."""
+        return self.python or ("",)
+
+    def names(self, file: str) -> bool:
+        """Whether FILE is one of `paths`."""
+        return any(fnmatchcase(file, pattern) for pattern in self.paths)
 
 
 @dataclass(frozen=True)
@@ -144,11 +146,19 @@ class Config:
     def parse(cls, data: dict[str, Any], path: Path) -> Config:
         return _Reader(path).config(data)
 
-    def select(self, names: Sequence[str] = (), *, release: bool = False) -> list[Check]:
-        """The release checks, the named ones, or all but the release checks, in file order."""
-        if names and not release:
-            return [self.check(name) for name in names]
-        return [c for c in self.checks if (c.stage == "release") == release]
+    def select(self, names: Sequence[str] = ()) -> list[Check]:
+        """The named checks, or all of them in file order."""
+        return [self.check(name) for name in names] if names else list(self.checks)
+
+    def affected_by(self, files: Sequence[str] | None) -> list[Check]:
+        """The checks a change of FILES (None: unknown) can break.
+
+        A file that no check names may matter to any of them, so then all run.
+        """
+        known = files is not None and all(any(c.names(f) for c in self.checks) for f in files)
+        if not known:
+            return list(self.checks)
+        return [c for c in self.checks if not c.paths or any(map(c.names, files))]
 
     def check(self, name: str) -> Check:
         for check in self.checks:
@@ -170,6 +180,7 @@ class _Reader:
         tools = self.tools(data.get("tools", {}))
         partners = [self.partner(*item) for item in self.table(data, "partners").items()]
         checks = tuple(self.check(*item, tools) for item in self.table(data, "check").items())
+        checks = tuple(c for c in checks if c.os)  # TRANSITION: a check for Windows only
         if not checks:
             raise ConfigError(f"{self.path}: no [check.<name>] table; list at least one check")
         return Config(
@@ -256,18 +267,26 @@ class _Reader:
         key = f"check.{name}"
         if not NAME.fullmatch(name):
             raise self.fail(key, "a check name is lower case, digits and dashes")
+        # TRANSITION: until no repository says `stage` or `windows`.
+        spec = {name: value for name, value in spec.items() if name != "stage"}
+        if "windows" in spec.get("os", ()):
+            spec = spec | {"os": [name for name in spec["os"] if name != "windows"]}
         self.keys(
             spec,
             key,
-            {"run", "stage", "os", "python", "node", "rust", "junit", "cargo-test", "coverage"}
+            {
+                "run",
+                "github-only",
+                "os",
+                "python",
+                "node",
+                "rust",
+                "junit",
+                "cargo-test",
+                "coverage",
+            }
             | {"dashboard", "paths", "setup", "timeout", "cache", "go", "wasm"},
         )
-        run, stage = self.commands(spec.get("run"), f"{key}.run"), spec.get("stage", "push")
-        if stage not in STAGES:
-            raise self.fail(f"{key}.stage", f"must be one of {', '.join(STAGES)}")
-        paths = self.paths(spec.get("paths", []), f"{key}.paths")
-        if paths and stage != "push":
-            raise self.fail(f"{key}.paths", "only a push check is chosen by what changed")
         timeout = spec.get("timeout", 30)
         if type(timeout) is not int or timeout < 1:
             raise self.fail(f"{key}.timeout", "must be a number of minutes")
@@ -277,9 +296,9 @@ class _Reader:
             raise self.fail(f"{key}.wasm", "is for Linux only")
         return Check(
             name=name,
-            run=run,
-            stage=stage,
-            paths=paths,
+            run=self.commands(spec.get("run"), f"{key}.run"),
+            paths=self.paths(spec.get("paths", []), f"{key}.paths"),
+            github_only=self.optional_str(spec.get("github-only"), f"{key}.github-only"),
             setup=self.optional_str(spec.get("setup"), f"{key}.setup"),
             timeout=timeout,
             cache=self.paths(spec.get("cache", []), f"{key}.cache"),
@@ -304,7 +323,7 @@ class _Reader:
 
     def oses(self, value: Any, key: str) -> tuple[str, ...]:
         items = [value] if isinstance(value, str) else value
-        if not isinstance(items, list) or not items or any(o not in OSES for o in items):
+        if not isinstance(items, list) or any(o not in OSES for o in items):  # TRANSITION: empty
             raise self.fail(key, f"must list some of {', '.join(OSES)}")
         return tuple(dict.fromkeys(items))
 

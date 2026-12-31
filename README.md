@@ -13,11 +13,10 @@ on the [dashboard](site). A failing job should tell you what to rerun locally.
 | When | What | Where |
 | --- | --- | --- |
 | Commit | The file hooks, on the staged files | Your machine |
-| Push | The checks whose files changed, 5 minutes at most | Your machine |
+| Push | Every check the changed files can break | Your machine |
 | Pull request into `dev`, same repository | Nothing: the push already ran it | |
-| Pull request into `dev`, from a fork | The push checks | GitHub, Linux |
-| Pull request into `master` | Every check | GitHub, Linux |
-| `master` | Every check, on Linux, then on macOS and Windows | GitHub |
+| Any other pull request | Every check | GitHub, Linux |
+| `master` | Every check, on Linux, then on macOS | GitHub |
 
 `.github/ci.toml` lists the checks. See [the guide](docs/ci.md), which also says
 how to move a repository to this scheme.

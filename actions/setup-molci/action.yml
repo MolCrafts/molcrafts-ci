@@ -10,7 +10,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@v10.2.0
+    - uses: astral-sh/setup-uv@v10.4.2
     - id: install
       shell: bash
       run: |
