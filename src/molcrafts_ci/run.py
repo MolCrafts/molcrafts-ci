@@ -9,7 +9,6 @@ added to the environment.
 from __future__ import annotations
 
 import os
-import platform
 import shutil
 import signal
 import subprocess
@@ -20,19 +19,11 @@ from pathlib import Path
 from molcrafts_ci.config import Check, Config
 from molcrafts_ci.git import Git
 from molcrafts_ci.log import Log, stderr
+from molcrafts_ci.passed import Passed
 from molcrafts_ci.workspace import Workspace
 
 
 def bash_executable() -> str:
-    """Use Git Bash on Windows, never the unrelated Windows WSL launcher."""
-    if platform.system() == "Windows":
-        git = shutil.which("git")
-        if git:
-            for parent in Path(git).resolve().parents[:3]:
-                candidate = parent / "bin" / "bash.exe"
-                if candidate.is_file():
-                    return str(candidate)
-        raise RuntimeError("Git Bash is required: install Git for Windows and add Git to PATH")
     return shutil.which("bash") or "bash"
 
 
@@ -44,32 +35,37 @@ class Runner:
         self.config = config
         self.log = log
         self.workspace = Workspace(root, config, log=log)
+        self.passed = Passed(self.workspace)
 
     def run(self, checks: Sequence[Check], *, python: str | None = None) -> int:
-        """Run each check's commands in order; stop at the first that fails."""
-        if not checks:
-            self.log("molci: no checks to run")
-            return 0
-        if any(c.stage != "release" for c in checks):
-            self.workspace.require()
+        """Run each check with PYTHON, or every Python it declares; stop at the first failure."""
+        self.workspace.require()
         for check in checks:
-            env = self._environment(check, python)
-            self.log(f"== {check.name}")
-            for command in check.run:
-                self.log(f"$ {command}")
-                code = subprocess.run(
-                    self._argv(command), cwd=self.root, env=env, check=False
-                ).returncode
-                if code:
-                    shown = "" if "\n" in command.strip() else f": {command}"
-                    self.log(f"molci: check `{check.name}` failed (exit {code}){shown}")
+            for version in [python] if python else check.pythons:
+                if code := self._run(check, version):
                     return code
+            if not python:
+                self.passed.add(check)
         return 0
 
-    def run_limited(self, check: Check, output: Path, seconds: float) -> int | None:
+    def _run(self, check: Check, python: str) -> int:
+        env = self._environment(python)
+        self.log(f"== {check.name}{f' ({python})' if python else ''}")
+        for command in check.run:
+            self.log(f"$ {command}")
+            code = subprocess.run(
+                self._argv(command), cwd=self.root, env=env, check=False
+            ).returncode
+            if code:
+                shown = "" if "\n" in command.strip() else f": {command}"
+                self.log(f"molci: check `{check.name}` failed (exit {code}){shown}")
+                return code
+        return 0
+
+    def run_limited(self, check: Check, python: str, output: Path, seconds: float) -> int | None:
         """Run CHECK into the file OUTPUT; its exit code, or None when time ran out."""
         end = time.monotonic() + seconds
-        env = self._environment(check)
+        env = self._environment(python)
         with output.open("wb") as out:
             for command in check.run:
                 out.write(f"$ {command}\n".encode())
@@ -95,11 +91,10 @@ class Runner:
                     return code
         return 0
 
-    def _environment(self, check: Check, python: str | None = None) -> dict[str, str]:
-        """The variables of CHECK. Without PYTHON it gets the first one it declares."""
-        declared = {"UV_PYTHON": check.python[0]} if check.python else {}
+    def _environment(self, python: str) -> dict[str, str]:
+        """The variables of a check."""
         asked = {"UV_PYTHON": python} if python else {}
-        env = declared | Git.environment() | self.config.env | asked
+        env = Git.environment() | self.config.env | asked
         # Checks run in the repository's own environment, not in the one molci
         # happens to be installed in (uvx, a hook's tool venv).
         return {name: value for name, value in env.items() if name != "VIRTUAL_ENV"}
@@ -111,8 +106,5 @@ class Runner:
     @staticmethod
     def _stop(process: subprocess.Popen[bytes]) -> None:
         """End a check and everything it started."""
-        if platform.system() == "Windows":
-            process.kill()
-        else:
-            os.killpg(process.pid, signal.SIGKILL)
+        os.killpg(process.pid, signal.SIGKILL)
         process.wait()

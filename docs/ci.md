@@ -1,16 +1,16 @@
 # Checks
 
-Master is the final test. Everything before it is quick: a commit checks its own
-files, a push runs what it affects, and nothing waits for macOS or Windows.
+What GitHub would call broken does not leave your machine: a push runs every check
+it can break, to the end. GitHub repeats them on Linux and macOS. Nothing is tested
+on Windows.
 
 | When | What runs | Where |
 | --- | --- | --- |
 | commit | formatters and linters on the staged files | here, seconds |
-| push | the `push` checks whose `paths` changed, 5 minutes at most | here |
-| pull request into dev, same repository | nothing | |
-| pull request into dev, from a fork or Dependabot | the `push` checks | GitHub, Linux |
-| pull request into master | every check | GitHub, Linux |
-| push to master | every check | GitHub, Linux, then macOS and Windows |
+| push | every check whose `paths` changed, with every Python | here |
+| pull request into dev, same repository | nothing: the push ran it | |
+| any other pull request | every check | GitHub, Linux |
+| push to master | every check | GitHub, Linux, then macOS |
 
 A repository has three files for this.
 
@@ -41,15 +41,14 @@ python = "3.12"
 
 [check.test]
 paths = ["src/*", "tests/*", "pyproject.toml", "uv.lock"]
-os = ["linux", "macos", "windows"]
+os = ["linux", "macos"]
 run = "uv run --locked pytest"
 
 [check.docs]
-stage = "master"
+paths = ["docs/*", "src/*"]
 run = "uv run --locked mkdocs build --strict"
 
 [check.lint]
-stage = "master"
 run = "uvx pre-commit run --all-files"
 ```
 
@@ -83,14 +82,21 @@ and a clone once with `uvx pre-commit install`. Worktrees share the hooks.
 lets it move only to a commit whose `result` passed, so test dev first:
 `gh workflow run ci.yml --ref dev`, then `git push origin origin/dev:v1`.
 
+GitHub refuses a repository whose hooks are weaker: without `molci push` at
+`pre-push`, or without a check that runs `pre-commit run --all-files`.
+
 ## The push hook
 
-- A check that fails stops the push. Its last lines are printed; all output is in
+- A check that fails, runs longer than its `timeout` or needs a tool this machine
+  lacks stops the push. Its last lines are printed; all output is in
   `molci/<check>.log` in the git directory. `molci check <name>` repeats it.
-- A check that runs out of time, or needs a tool this machine lacks, does not
-  stop the push. It is named, and master tests it.
-- It takes no lock and keeps no results, so worktrees never wait for each other.
-  cargo, uv and ccache reuse what they built.
+- A changed file that no check names in `paths` runs all of them.
+- A check that passed is not repeated until a file, its command or a partner
+  changes. After a long run the server may have closed the connection: push again.
+  `molci check` counts too, so a long check can run before the push.
+- `github-only = "<reason>"` leaves a check to GitHub. It is for what this machine
+  cannot run, such as Docker, not for what is slow.
+- Worktrees never wait for each other. cargo, uv and ccache reuse what they built.
 
 ## When master is red
 

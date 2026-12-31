@@ -9,12 +9,17 @@ import pytest
 
 from molcrafts_ci.cli import main
 
+HOOKS = """default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: local
+    hooks:
+      - {id: molci, entry: molci push, stages: [pre-push]}
+"""
 CONFIG = """[check.test]
 run = "true"
 os = ["linux", "macos"]
-[check.published]
-stage = "release"
-run = "true"
+[check.lint]
+run = "uvx pre-commit run --all-files"
 [nightly]
 package = "mol-nightly"
 """
@@ -24,6 +29,7 @@ package = "mol-nightly"
 def repo(tmp_path: Path) -> Path:
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github/ci.toml").write_text(CONFIG, encoding="utf-8")
+    (tmp_path / ".pre-commit-config.yaml").write_text(HOOKS, encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "mol"\nversion = "1.2.0"\n', encoding="utf-8"
     )
@@ -36,17 +42,25 @@ def test_plan_prints_linux_apart_from_the_other_systems(repo, monkeypatch, capsy
     assert main(["plan", "--root", str(repo)]) == 0
     lines = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
     names = {key: [row["name"] for row in json.loads(rows)] for key, rows in lines.items()}
-    assert names == {"checks": ["test (linux)"], "ports": ["test (macos)"]}
+    assert names == {"checks": ["test (linux)", "lint"], "ports": ["test (macos)"]}
 
 
-def test_plan_reads_the_branch_a_pull_request_goes_into(repo, monkeypatch, capsys) -> None:
-    (repo / ".github/ci.toml").write_text('[check.lint]\nstage = "master"\nrun = "true"\n')
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
-    for base, planned in (("dev", 0), ("master", 1)):
-        monkeypatch.setenv("GITHUB_BASE_REF", base)
-        assert main(["plan", "--root", str(repo)]) == 0
-        checks = capsys.readouterr().out.splitlines()[0].removeprefix("checks=")
-        assert len(json.loads(checks)) == planned
+@pytest.mark.parametrize(
+    ("file", "old", "new", "message"),
+    [
+        (".pre-commit-config.yaml", "molci push", "true", "no hook runs `molci push`"),
+        (".pre-commit-config.yaml", "stages: [pre-push]", "x: y", "no hook runs `molci push`"),
+        (".pre-commit-config.yaml", "[pre-commit, pre-push]", "[pre-push]", "needs pre-commit"),
+        (".github/ci.toml", "--all-files", "", "no check runs `pre-commit run --all-files`"),
+    ],
+)
+def test_plan_refuses_hooks_weaker_than_github(repo, capsys, file, old, new, message) -> None:
+    (repo / file).write_text((repo / file).read_text("utf-8").replace(old, new), "utf-8")
+    assert main(["plan", "--root", str(repo)]) == 2
+    assert message in capsys.readouterr().err
+    (repo / ".pre-commit-config.yaml").unlink()
+    assert main(["plan", "--root", str(repo)]) == 2
+    assert "is missing" in capsys.readouterr().err
 
 
 def test_nightly_stamps_the_version_it_prints(repo, capsys) -> None:

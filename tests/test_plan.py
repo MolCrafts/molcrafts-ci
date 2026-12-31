@@ -14,10 +14,10 @@ CONFIG = Config.parse(
         "tools": {"python": "3.12"},
         "partners": {"molrs": "MolCrafts/molrs@dev"},
         "check": {
-            "lint": {"run": "ruff check", "stage": "master"},
+            "lint": {"run": "ruff check"},
             "test": {
                 "run": "pytest",
-                "os": ["linux", "macos", "windows"],
+                "os": ["linux", "macos"],
                 "python": ["3.12", "3.14"],
                 "junit": "junit.xml",
                 "dashboard": "tests",
@@ -29,7 +29,6 @@ CONFIG = Config.parse(
             "site": {"run": "npm test", "node": "site/.nvmrc", "paths": ["site/*"]},
             "server": {"run": "go test ./...", "go": "../molq/go.mod"},
             "wasm": {"run": "wasm-pack test", "go": "1.26", "wasm": True},
-            "published": {"run": "pytest --no-sources", "stage": "release"},
         },
         "dashboard": {"project": "molpy"},
     },
@@ -37,11 +36,19 @@ CONFIG = Config.parse(
 )
 MASTER = Event(name="push", ref="refs/heads/master")
 TAG = Event(name="push", ref="refs/tags/v1.0.0")
-LINUX = ["test (linux, 3.12)", "test (linux, 3.14)", "conformance", "site", "server", "wasm"]
+LINUX = [
+    "lint",
+    "test (linux, 3.12)",
+    "test (linux, 3.14)",
+    "conformance",
+    "site",
+    "server",
+    "wasm",
+]
 
 
-def legs(config: Config, event: Event, *, release: bool = False) -> list[dict]:
-    return [leg.row() for leg in Plan(config, event, release=release).legs()]
+def legs(config: Config, event: Event) -> list[dict]:
+    return [leg.row() for leg in Plan(config, event).legs()]
 
 
 def names(rows: list[dict]) -> list[str]:
@@ -56,7 +63,6 @@ def test_master_and_tags_run_every_leg(event: Event) -> None:
         "lint",
         "test (linux, 3.12)",
         "test (macos, 3.12)",
-        "test (windows, 3.12)",
         "test (linux, 3.14)",
         "conformance",
         "site",
@@ -69,23 +75,15 @@ def test_master_and_tags_run_every_leg(event: Event) -> None:
     assert (rows[0]["cache"], rows[1]["cache"]) == ("", "build/ccache\nbuild/x")
 
 
-def test_a_pull_request_gets_the_push_checks_on_linux() -> None:
-    assert names(legs(CONFIG, Event("pull_request", "refs/pull/1/merge"))) == LINUX
-
-
-def test_a_pull_request_into_master_gets_every_check_on_linux() -> None:
-    event = Event("pull_request", "refs/pull/1/merge", base="master")
-    assert names(legs(CONFIG, event)) == ["lint", *LINUX]
+@pytest.mark.parametrize("name", ["pull_request", "workflow_dispatch"])
+def test_every_other_run_is_every_check_on_linux(name: str) -> None:
+    assert names(legs(CONFIG, Event(name, "refs/pull/1/merge"))) == LINUX
 
 
 def test_the_workflow_does_not_skip_a_pull_request_into_master() -> None:
     path = Path(__file__).parent.parent / ".github/workflows/ci.yml"
     condition = yaml.safe_load(path.read_text("utf-8"))["jobs"]["plan"]["if"]
     assert "github.base_ref == 'master' ||" in condition
-
-
-def test_a_manual_run_is_every_check_on_linux() -> None:
-    assert names(legs(CONFIG, Event("workflow_dispatch", "refs/heads/dev"))) == ["lint", *LINUX]
 
 
 def test_a_push_to_master_publishes_the_first_leg_of_each_record() -> None:
@@ -103,10 +101,7 @@ def test_a_push_to_master_publishes_the_first_leg_of_each_record() -> None:
     assert published(Event("push", "refs/heads/master", upstream=False)) == []
 
 
-def test_release_checks_are_planned_apart_without_partners() -> None:
-    rows = legs(CONFIG, TAG, release=True)
-    assert names(rows) == ["published"]
-    assert rows[0]["partners"] is False
+def test_every_check_gets_the_partners() -> None:
     assert all(r["partners"] for r in legs(CONFIG, TAG))
 
 

@@ -1,5 +1,5 @@
-# What molcrafts-ci checks (docs/ci.md). `molci push` runs the push checks in the
-# pre-push hook; .github/workflows/ci.yml runs everything on master.
+# What molcrafts-ci checks (docs/ci.md): `molci push` before a push, and
+# .github/workflows/ci.yml on GitHub.
 
 [tools]
 python = "3.12"
@@ -29,11 +29,19 @@ run = [
 ]
 
 [check.lint]
-stage = "master"  # the commit hooks check the files of each commit
 run = "uvx pre-commit run --all-files --show-diff-on-failure"
 
 [check.test]
-paths = ["src/*", "tests/*", "actions/*", ".github/*", "scripts/*", "pyproject.toml", "uv.lock"]
+paths = [
+  "src/*",
+  "tests/*",
+  "actions/*",
+  ".github/*",
+  "scripts/*",
+  "pyproject.toml",
+  "uv.lock",
+  ".pre-commit-config.yaml",
+]
 python = ["3.12", "3.13"]
 run = "uv run --locked --extra dev pytest -q --junitxml=.ci-out/junit.xml --cov=molcrafts_ci --cov-branch --cov-report=json:.ci-out/coverage.json"
 junit = ".ci-out/junit.xml"
@@ -55,7 +63,7 @@ run = [
 ]
 
 [check.browser]
-stage = "master"
+paths = ["site/*"]
 node = "site/.nvmrc"
 # Hosted runners provide the native libraries. Playwright validates them at
 # launch and reports missing dependencies; do not reinstall optional OS fonts.

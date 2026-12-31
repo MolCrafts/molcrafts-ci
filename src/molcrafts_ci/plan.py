@@ -1,11 +1,8 @@
 """Which jobs a CI run starts, from `.github/ci.toml` and the event.
 
-- A push to master, or a tag, runs every check on every OS. It is the final test
-  of what the pre-push hooks let through.
-- A pull request that reaches this point is from a fork or Dependabot (ci.yml
-  skips the others), or goes into master. The first gets the push checks on
-  Linux, all of them; the second every check on Linux, before the merge.
-- A manual run is every check on Linux.
+- A push to master, or a tag, runs every check on every OS.
+- Any other run is every check on Linux: a pull request from a fork or Dependabot
+  (ci.yml skips the others), one into master before the merge, a manual run.
 - Each OS runs the first Python of a check; any further Python runs on the
   first OS only.
 - On MolCrafts, a push to master publishes what each check with a `dashboard`
@@ -29,7 +26,6 @@ class Event:
     name: str
     ref: str
     upstream: bool = True  # in MolCrafts, not in a fork
-    base: str = ""  # the branch a pull request goes into
 
     @classmethod
     def from_environment(cls) -> Event:
@@ -37,7 +33,6 @@ class Event:
             name=os.environ.get("GITHUB_EVENT_NAME", ""),
             ref=os.environ.get("GITHUB_REF", ""),
             upstream=os.environ.get("GITHUB_REPOSITORY_OWNER", "") == "MolCrafts",
-            base=os.environ.get("GITHUB_BASE_REF", ""),
         )
 
     @property
@@ -47,10 +42,6 @@ class Event:
     @property
     def final(self) -> bool:
         return self.master or (self.name == "push" and self.ref.startswith("refs/tags/"))
-
-    @property
-    def quick(self) -> bool:
-        return self.name == "pull_request" and self.base != "master"
 
 
 @dataclass(frozen=True)
@@ -111,27 +102,20 @@ class Leg:
 class Plan:
     """The jobs of one run."""
 
-    def __init__(self, config: Config, event: Event, *, release: bool = False) -> None:
+    def __init__(self, config: Config, event: Event) -> None:
         self.config = config
         self.event = event
-        self.release = release
-
-    @property
-    def stages(self) -> tuple[str, ...]:
-        if self.release:
-            return ("release",)
-        return ("push",) if self.event.quick else ("push", "master")
 
     def legs(self) -> list[Leg]:
         """One leg per check, OS and Python."""
-        return [leg for c in self.config.checks if c.stage in self.stages for leg in self._of(c)]
+        return [leg for c in self.config.checks for leg in self._of(c)]
 
     def _of(self, check: Check) -> list[Leg]:
         first, *rest = check.python or ("",)
         pairs = [(name, first) for name in check.os] + [(check.os[0], python) for python in rest]
-        if not (self.event.final or self.release):
+        if not self.event.final:
             pairs = [pair for pair in pairs if pair[0] == "linux"]
-        partners = bool(self.config.partners) and check.stage != "release"
+        partners = bool(self.config.partners)
         return [
             Leg(check, name, python, partners, self._project(check) if i == 0 else "")
             for i, (name, python) in enumerate(pairs)
