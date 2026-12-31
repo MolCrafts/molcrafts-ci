@@ -1,0 +1,283 @@
+{
+  "manifest": {
+    "observation_id": null,
+    "producer": "coverage.py",
+    "profile": "linux-x86_64",
+    "provenance": {},
+    "record": "coverage",
+    "schema_version": "3",
+    "source": {
+      "commit": "a0575e735c89cc3d960f27f5c02002e0dfa3aca9",
+      "producer_version": null,
+      "ref": "refs/heads/master",
+      "repository": "MolCrafts/molcrafts-ci",
+      "run_attempt": 1,
+      "timestamp": "2026-12-31T06:01:00Z",
+      "workflow_run": 52912509403
+    },
+    "tracking": {
+      "enabled": true,
+      "generation": 1
+    }
+  },
+  "payload": {
+    "files": [
+      {
+        "lines": 77.8,
+        "path": "src/molcrafts_ci/__init__.py",
+        "uncovered": [
+          21,
+          22
+        ]
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/cli/__init__.py",
+        "uncovered": []
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/cli/base.py",
+        "uncovered": []
+      },
+      {
+        "lines": 86.4,
+        "path": "src/molcrafts_ci/cli/checks.py",
+        "uncovered": [
+          41,
+          73,
+          74,
+          75,
+          76,
+          88,
+          89,
+          90,
+          91
+        ]
+      },
+      {
+        "lines": 92.7,
+        "path": "src/molcrafts_ci/cli/packages.py",
+        "uncovered": [
+          31,
+          35,
+          54
+        ]
+      },
+      {
+        "lines": 98.5,
+        "path": "src/molcrafts_ci/cli/roadmap.py",
+        "uncovered": [
+          83
+        ]
+      },
+      {
+        "lines": 96.5,
+        "path": "src/molcrafts_ci/cli/snapshots.py",
+        "uncovered": [
+          124,
+          131,
+          132
+        ]
+      },
+      {
+        "lines": 93.8,
+        "path": "src/molcrafts_ci/config.py",
+        "uncovered": [
+          79,
+          143,
+          144,
+          201,
+          214,
+          219,
+          239,
+          244,
+          250,
+          290,
+          350,
+          355,
+          371
+        ]
+      },
+      {
+        "lines": 96.7,
+        "path": "src/molcrafts_ci/git.py",
+        "uncovered": [
+          57
+        ]
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/hooks.py",
+        "uncovered": []
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/jsonutil.py",
+        "uncovered": []
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/log.py",
+        "uncovered": []
+      },
+      {
+        "lines": 94.6,
+        "path": "src/molcrafts_ci/manifest.py",
+        "uncovered": [
+          48,
+          49
+        ]
+      },
+      {
+        "lines": 95.7,
+        "path": "src/molcrafts_ci/nightly.py",
+        "uncovered": [
+          45,
+          55
+        ]
+      },
+      {
+        "lines": 96.9,
+        "path": "src/molcrafts_ci/passed.py",
+        "uncovered": [
+          36
+        ]
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/plan.py",
+        "uncovered": []
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/producers.py",
+        "uncovered": []
+      },
+      {
+        "lines": 92.6,
+        "path": "src/molcrafts_ci/push.py",
+        "uncovered": [
+          48,
+          49,
+          54,
+          79,
+          80,
+          84,
+          106
+        ]
+      },
+      {
+        "lines": 86.1,
+        "path": "src/molcrafts_ci/release.py",
+        "uncovered": [
+          47,
+          50,
+          82,
+          83,
+          84,
+          85,
+          100,
+          106,
+          114,
+          115,
+          116
+        ]
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/report.py",
+        "uncovered": []
+      },
+      {
+        "lines": 99.2,
+        "path": "src/molcrafts_ci/results.py",
+        "uncovered": [
+          104
+        ]
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/roadmap/__init__.py",
+        "uncovered": []
+      },
+      {
+        "lines": 93.4,
+        "path": "src/molcrafts_ci/roadmap/drawing.py",
+        "uncovered": [
+          143,
+          144,
+          145,
+          146,
+          204,
+          207,
+          247,
+          248,
+          249,
+          250,
+          251
+        ]
+      },
+      {
+        "lines": 96.6,
+        "path": "src/molcrafts_ci/roadmap/table.py",
+        "uncovered": [
+          50,
+          161,
+          162,
+          203,
+          204,
+          205,
+          235,
+          243
+        ]
+      },
+      {
+        "lines": 95.8,
+        "path": "src/molcrafts_ci/run.py",
+        "uncovered": [
+          87,
+          88,
+          89
+        ]
+      },
+      {
+        "lines": 100.0,
+        "path": "src/molcrafts_ci/snapshot.py",
+        "uncovered": []
+      },
+      {
+        "lines": 98.1,
+        "path": "src/molcrafts_ci/store.py",
+        "uncovered": [
+          56,
+          154
+        ]
+      },
+      {
+        "lines": 75.0,
+        "path": "src/molcrafts_ci/workspace.py",
+        "uncovered": [
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          85,
+          86,
+          89,
+          90
+        ]
+      }
+    ],
+    "totals": {
+      "branches": 84.7,
+      "lines": 94.8
+    }
+  }
+}
