@@ -8,6 +8,7 @@
     node = "site/.nvmrc"                   # a version, or a path to an .nvmrc
     rust = true                            # rust-toolchain.toml of this repo and partners
     go = "go.mod"                          # a version, or a path to a go.mod
+    pnpm = "package.json"                  # the one whose packageManager names it
     wasm = true                            # wasm-pack and wasm-opt; Linux only
 
     [partners]                             # optional; without it dependencies
@@ -92,6 +93,7 @@ class Check:
     node: str | None = None
     rust: bool = False
     go: str | None = None
+    pnpm: str | None = None
     wasm: bool = False
     junit: str | None = None
     cargo_test: str | None = None
@@ -254,12 +256,13 @@ class _Reader:
 
     def tools(self, spec: Any) -> dict[str, Any]:
         """What [tools] says for every check that does not say it itself."""
-        self.keys(spec, "tools", {"python", "node", "rust", "go", "wasm"})
+        self.keys(spec, "tools", {"python", "node", "rust", "go", "pnpm", "wasm"})
         return {
             "python": self.versions(spec.get("python"), "tools.python"),
             "node": self.optional_str(spec.get("node"), "tools.node"),
             "rust": self.boolean(spec.get("rust", False), "tools.rust"),
             "go": self.optional_str(spec.get("go"), "tools.go"),
+            "pnpm": self.optional_str(spec.get("pnpm"), "tools.pnpm"),
             "wasm": self.boolean(spec.get("wasm", False), "tools.wasm"),
         }
 
@@ -285,7 +288,7 @@ class _Reader:
                 "cargo-test",
                 "coverage",
             }
-            | {"dashboard", "paths", "setup", "timeout", "cache", "go", "wasm"},
+            | {"dashboard", "paths", "setup", "timeout", "cache", "go", "pnpm", "wasm"},
         )
         timeout = spec.get("timeout", 30)
         if type(timeout) is not int or timeout < 1:
@@ -307,6 +310,7 @@ class _Reader:
             node=self.optional_str(spec.get("node"), f"{key}.node") or tools["node"],
             rust=self.boolean(spec.get("rust", tools["rust"]), f"{key}.rust"),
             go=self.optional_str(spec.get("go"), f"{key}.go") or tools["go"],
+            pnpm=self.optional_str(spec.get("pnpm"), f"{key}.pnpm") or tools["pnpm"],
             wasm=wasm,
             **self.measured(spec, key),
         )

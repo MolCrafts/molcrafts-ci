@@ -71,6 +71,7 @@ class Leg:
             **self._node(),
             **self._go(),
             "rust": check.rust,
+            "pnpm": check.pnpm or "",
             "wasm": check.wasm,
             "partners": self.partners,
             "junit": check.junit or "",
