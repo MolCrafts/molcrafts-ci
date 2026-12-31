@@ -27,6 +27,11 @@ describe("parseHash", () => {
     expect(parseHash("#")).toEqual(EMPTY_URL_STATE);
   });
 
+  it("reads a part that is not valid encoding as absent", () => {
+    expect(parseHash("#/%E0")).toEqual(EMPTY_URL_STATE);
+    expect(parseHash("#/molpy/%E0%A4").project).toBe("molpy");
+  });
+
   it("decodes project names that need escaping", () => {
     expect(parseHash("#/molcrafts-molrec/tests").project).toBe("molcrafts-molrec");
   });

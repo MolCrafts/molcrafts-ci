@@ -2,19 +2,19 @@ name: ci
 
 # The one CI workflow of every MolCrafts repository. What to check lives in
 # the repository's own .github/ci.toml; this file only runs it. Another
-# repository calls it from its .github/workflows/ci.yml:
+# repository calls it from its .github/workflows/test.yml (docs/ci.md).
 #
-#   jobs:
-#     ci:
-#       uses: MolCrafts/molcrafts-ci/.github/workflows/ci.yml@master
-#       secrets: inherit
+# The pre-push hooks test what goes to dev, so a pull request into dev from the
+# same repository runs nothing here: its `result` is a skipped job, which GitHub
+# counts as passed. Any other pull request gets every check on Linux. A push to
+# master gets every check, on Linux first, then on macOS.
 #
-# molcrafts-ci runs the same file on its own pushes. `$/actions/...` is the
-# Action from the same commit as this workflow, whoever calls it.
+# molcrafts-ci runs the same file itself. `$/actions/...` is the Action from
+# the same commit as this workflow, whoever calls it.
 
 on:
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
     branches: [dev, master]
   workflow_dispatch:
@@ -23,18 +23,25 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same feature branch replaces the older run.
+# A newer push to a pull request replaces the older run.
 concurrency:
   group: ci-${{ github.repository }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ !contains(fromJSON('["refs/heads/dev","refs/heads/master","refs/heads/main"]'), github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'master' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
+      ports: ${{ steps.plan.outputs.ports }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: .github
@@ -47,6 +54,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.checks != '[]'
     runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
@@ -54,8 +62,8 @@ jobs:
     defaults:
       run:
         shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    steps: &check-steps
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: $/actions/setup-molci
@@ -69,24 +77,56 @@ jobs:
         if: matrix.rust
         run: molci rust >> "$GITHUB_OUTPUT"
       - if: matrix.rust && steps.rust.outputs.workspaces != ''
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           # Shared by every check on one OS: lint, test and docs build the same crates.
           shared-key: ${{ runner.os }}
           workspaces: ${{ steps.rust.outputs.workspaces }}
 
+      # setup-molci already installed uv and enabled its cache.
       - if: matrix.python != ''
-        uses: $/actions/setup-python
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python }}
 
+      # Before setup-node: it brings a Node of its own.
+      - if: matrix.wasm
+        uses: $/actions/setup-wasm
+
       - if: matrix.node-version != '' || matrix.node-version-file != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           node-version-file: ${{ matrix.node-version-file }}
           cache: ${{ hashFiles(matrix.node-lockfile) != '' && 'npm' || '' }}
           cache-dependency-path: ${{ matrix.node-lockfile }}
+          # setup-node would turn its npm cache on by itself, and fail without a lockfile.
+          package-manager-cache: ${{ hashFiles(matrix.node-lockfile) != '' }}
+
+      - if: matrix.pnpm != ''
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: ${{ matrix.pnpm }}
+
+      - if: matrix.go-version != '' || matrix.go-version-file != ''
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: ${{ matrix.go-version }}
+          go-version-file: ${{ matrix.go-version-file }}
+          cache: ${{ hashFiles('go.sum') != '' }}
+
+      - if: matrix.cache != ''
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ matrix.cache }}
+          key: ${{ matrix.check }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ${{ matrix.check }}-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Setup
+        if: matrix.setup != ''
+        env:
+          SETUP: ${{ matrix.setup }}
+        run: bash --noprofile --norc -eo pipefail -c "$SETUP"
 
       - name: ${{ matrix.check }}
         run: molci check "${{ matrix.check }}" --python "${{ matrix.python }}"
@@ -101,7 +141,7 @@ jobs:
           cargo-test: ${{ matrix.cargo-test }}
           coverage: ${{ matrix.coverage }}
 
-      # A push to the [dashboard] branch on MolCrafts: what this check
+      # A push to master on MolCrafts: what this check
       # measured becomes project history on the dashboard.
       - name: Dashboard snapshot
         if: ${{ !cancelled() && matrix.dashboard != '' }}
@@ -129,17 +169,39 @@ jobs:
           upload-artifact: "false"
           ssh-key: ${{ secrets.MOLCRAFTS_CI_SSH_KEY }}
 
-  # The one check branch rules require: `ci / result` passes when every check
-  # passed (or none had to run, as on a pull request inside a fork).
-  result:
+  # The same checks on macOS, on master only (molci plan), once
+  # every Linux check passed.
+  ports:
+    name: ${{ matrix.name }}
     needs: [plan, check]
-    if: always()
+    if: ${{ !failure() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.ports != '[]' }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.ports) }}
+    defaults:
+      run:
+        shell: bash
+    steps: *check-steps
+
+  # The one check branch rules require, `test / result`: passed when every check
+  # passed, skipped when there was nothing to run.
+  result:
+    needs: [plan, check, ports]
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - name: Every check passed
         env:
           PLAN: ${{ needs.plan.result }}
           CHECKS: ${{ needs.check.result }}
+          PORTS: ${{ needs.ports.result }}
         run: |
-          echo "plan: $PLAN, checks: $CHECKS"
-          [ "$PLAN" = success ] && { [ "$CHECKS" = success ] || [ "$CHECKS" = skipped ]; }
+          echo "plan: $PLAN, Linux: $CHECKS, macOS: $PORTS"
+          [ "$PLAN" = success ] || exit 1
+          for result in "$CHECKS" "$PORTS"; do
+            [ "$result" = success ] || [ "$result" = skipped ] || exit 1
+          done

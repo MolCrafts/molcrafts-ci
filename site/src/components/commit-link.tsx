@@ -1,43 +1,32 @@
+import { Link } from "@fluentui/react-components";
 import type { JSX } from "react";
-
 import { shortCommit } from "@/lib/snapshot-data";
-import { cn } from "@/lib/utils";
 
-export interface CommitLinkProps {
+import { useRecordStyles } from "@/styles/records";
+
+interface CommitLinkProps {
   /** `owner/name`, as the manifest records it. */
   repository: string | undefined;
   commit: string | undefined;
-  className?: string;
 }
 
-/**
- * A commit, as a link to the commit.
- *
- * Every snapshot records the repository and the full sha, so there is no
- * reason to make a reader copy seven characters into a search box. Falls back
- * to plain text when the manifest carries no repository — the sha alone is not
- * enough to build a URL.
- */
-export function CommitLink({ repository, commit, className }: CommitLinkProps): JSX.Element {
-  const label = shortCommit(commit);
+export function CommitLink({ repository, commit }: CommitLinkProps): JSX.Element {
+  const styles = useRecordStyles();
+  const content = <code className={styles.code}>{shortCommit(commit)}</code>;
 
   if (!repository || !commit) {
-    return <span className={cn("font-mono", className)}>{label}</span>;
+    return content;
   }
 
   return (
-    <a
+    <Link
+      className={styles.link}
       href={`https://github.com/${repository}/commit/${commit}`}
       target="_blank"
       rel="noreferrer"
       title={`${repository}@${commit}`}
-      className={cn(
-        "mol-focus rounded-control font-mono underline-offset-4 hover:underline",
-        className,
-      )}
-      onClick={(e) => e.stopPropagation()}
     >
-      {label}
-    </a>
+      {content}
+    </Link>
   );
 }

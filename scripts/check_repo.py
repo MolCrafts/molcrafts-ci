@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import fnmatch
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -21,35 +20,9 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _git(*args: str) -> str | None:
-    try:
-        out = subprocess.run(
-            ["git", *args],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return out.stdout.strip()
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return None
-
-
-def default_branch() -> str | None:
-    """The branch a push-triggered workflow has to name to ever run.
-
-    Read from the remote rather than from HEAD: the check is about where the
-    repository publishes from, not about where the author happens to be
-    standing. Comparing against the current branch made every feature branch
-    fail this check.
-    """
-    head = _git("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    if head:
-        return head.split("/", 1)[1] if "/" in head else head
-    # No remote (a fresh clone-less tree, or a fork without origin/HEAD): fall
-    # back to where we are, which is the best guess available.
-    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
-    return None if branch in (None, "HEAD") else branch
+# The branch this repository publishes from. Named here, not asked of git: a CI
+# checkout has no origin/HEAD, and the branch it stands on is another question.
+PUBLISHED = "master"
 
 
 def check_workflow_branches() -> list[str]:
@@ -60,10 +33,6 @@ def check_workflow_branches() -> list[str]:
     `master`, so the site would have deployed on no push at all — green CI,
     nothing published, no error anywhere.
     """
-    branch = default_branch()
-    if branch is None:  # detached with no remote, e.g. a tag build
-        return []
-
     problems = []
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         spec = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -75,10 +44,9 @@ def check_workflow_branches() -> list[str]:
         branches = push.get("branches")
         # Filters are globs (`**` is every branch); fnmatch's `*` also
         # crosses `/`, which only makes this check more lenient.
-        if branches and not any(fnmatch.fnmatchcase(branch, b) for b in branches):
+        if branches and not any(fnmatch.fnmatchcase(PUBLISHED, b) for b in branches):
             problems.append(
-                f"{path.relative_to(ROOT)}: push.branches={branches} "
-                f"does not include the default branch {branch!r}"
+                f"{path.relative_to(ROOT)}: push.branches={branches} does not include {PUBLISHED!r}"
             )
     return problems
 

@@ -1,46 +1,69 @@
-# What molcrafts-ci checks. The same commands run in the git hooks
-# (`molci check --stage pre-commit|pre-push`) and in .github/workflows/ci.yml,
-# the workflow every MolCrafts repository runs.
+# What molcrafts-ci checks (docs/ci.md): `molci push` before a push, and
+# .github/workflows/ci.yml on GitHub.
 
 [tools]
 python = "3.12"
 
-[check.lint]
-stage = "pre-commit"
+[check.repo]
+paths = [
+  "pyproject.toml",
+  "uv.lock",
+  "requirements-runtime.txt",
+  "scripts/check_repo.py",
+  "actions/*",
+  ".github/workflows/*",
+  "site/src/*",
+]
 run = [
   "uv lock --check",
   "uv export --locked --no-dev --no-hashes --no-emit-project --no-header --no-annotate | diff - requirements-runtime.txt",
-  "uv run --locked --extra dev ruff check src tests scripts actions",
-  "uv run --locked --extra dev ruff format --check src tests scripts actions",
   "uv run --locked --extra dev python scripts/check_repo.py",
 ]
 
 [check.actions]
-stage = "pre-commit"
+paths = ["actions/*", ".github/workflows/*"]
 run = [
   "uv run --locked --extra dev check-jsonschema --builtin-schema vendor.github-actions actions/*/action.yml",
   "uv run --locked --extra dev check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/*.yml",
   "uv run --locked --extra dev python scripts/actionlint.py -color",
 ]
 
+[check.lint]
+run = "uvx pre-commit run --all-files --show-diff-on-failure"
+
 [check.test]
-python = ["3.12", "3.13"]
+paths = [
+  "src/*",
+  "tests/*",
+  "actions/*",
+  ".github/*",
+  "scripts/*",
+  "pyproject.toml",
+  "uv.lock",
+  ".pre-commit-config.yaml",
+]
+python = ["3.12", "3.14"]
 run = "uv run --locked --extra dev pytest -q --junitxml=.ci-out/junit.xml --cov=molcrafts_ci --cov-branch --cov-report=json:.ci-out/coverage.json"
 junit = ".ci-out/junit.xml"
 coverage = ".ci-out/coverage.json"
 dashboard = "tests"
 
 [check.site]
+paths = ["site/*"]
 node = "site/.nvmrc"
 run = [
   "npm --prefix site ci",
   "npm --prefix site run verify:ui",
+  "npm --prefix site run conformance",
+  "npm --prefix site run check",
+  "npm --prefix site run check:deps",
   "npm --prefix site run typecheck",
   "npm --prefix site test",
   "npm --prefix site run build",
 ]
 
 [check.browser]
+paths = ["site/*"]
 node = "site/.nvmrc"
 # Hosted runners provide the native libraries. Playwright validates them at
 # launch and reports missing dependencies; do not reinstall optional OS fonts.
@@ -53,4 +76,3 @@ run = [
 # Pushes to master publish this repository's own tests and coverage.
 [dashboard]
 project = "molcrafts-ci"
-branch = "master"

@@ -19,6 +19,7 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Scientific/Engineering",
   "Topic :: Software Development :: Quality Assurance",
   "Topic :: Software Development :: Testing",
@@ -34,7 +35,7 @@ dev = [
   # coverage.py JSON reports for `molci snapshot --coverage`.
   "pytest-cov>=5.0",
   "ruff>=0.11",
-  # scripts/check_repo.py, actions/check-workflows and the tests read the workflows.
+  # scripts/check_repo.py and the tests read the workflows.
   "pyyaml>=6.0",
   "check-jsonschema>=0.34",
 ]
@@ -59,6 +60,5 @@ src = ["src"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"profiles" = "molcrafts_ci/assets/profiles"
-"actions" = "molcrafts_ci/assets/actions"
+[tool.ruff.lint.per-file-ignores]
+"src/molcrafts_ci/roadmap/drawing.py" = ["E501"] # SVG and HTML templates

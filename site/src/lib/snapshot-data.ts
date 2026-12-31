@@ -1,87 +1,56 @@
-/**
- * One owner for published snapshot data.
- *
- * Every surface reads the same two things — a record's index
- * (`index/<project>/<record>.jsonl`) and a snapshot body (`<entry.path>`) — so
- * the fetchers, alias resolution, and the "which entry is current" rule live
- * here rather than once per tab. Both resolve against the data root through
- * `dataUrl`, which is what decides whether that root is bundled or the
- * published `data` branch.
- */
-
 import { dataUrl } from "@/lib/data-source";
+import { asRecord } from "@/lib/json-object";
+import { type Payload, readPayload } from "./payload";
 
-/** One line of a published `<record>.jsonl` index. */
 export interface IndexEntry {
-  snapshot_id?: string;
+  snapshot_id: string;
   observation_id?: string;
-  path?: string;
-  record?: string;
-  generation?: number;
-  profile?: string;
-  producer?: string;
-  repository?: string;
-  commit?: string;
-  ref?: string;
-  timestamp?: string;
-  workflow_run?: number;
-  [key: string]: unknown;
+  path: string;
+  record: string;
+  generation: number;
+  profile: string;
+  producer: string;
+  repository: string;
+  commit: string;
+  timestamp: string | null;
+  workflow_run: number | null;
 }
 
-/** A snapshot file: the manifest the producer wrote plus its record-specific payload. */
-export interface Snapshot<P = unknown> {
-  manifest?: {
-    record?: string;
-    observation_id?: string;
-    producer?: string;
-    profile?: string;
-    schema_version?: string;
-    source?: {
-      commit?: string;
-      ref?: string;
-      repository?: string;
-      timestamp?: string;
-      workflow_run?: number;
-      producer_version?: string | null;
-    };
-    tracking?: { enabled?: boolean; generation?: number };
-  };
-  payload?: P;
-}
+export type Snapshot = { payload: Payload } | { error: string };
 
-/** The project's own spelling of the first alias it publishes, or null. */
-export function resolveRecord(records: string[], aliases: string[]): string | null {
-  const lower = new Map(records.map((k) => [k.toLowerCase(), k]));
-  for (const alias of aliases) {
-    const hit = lower.get(alias.toLowerCase());
-    if (hit) return hit;
-  }
-  return null;
-}
-
-export async function fetchRecordEntries(
-  projectId: string,
-  record: string,
-): Promise<IndexEntry[]> {
-  const url = dataUrl(
-    `index/${encodeURIComponent(projectId)}/${encodeURIComponent(record)}.jsonl`,
+function isIndexEntry(value: unknown, record: string): value is IndexEntry {
+  const row = asRecord(value);
+  return (
+    !!row &&
+    row.record === record &&
+    ["snapshot_id", "path", "profile", "producer", "repository", "commit"].every(
+      (key) => typeof row[key] === "string" && row[key] !== "",
+    ) &&
+    Number.isInteger(row.generation) &&
+    (row.timestamp === null || typeof row.timestamp === "string") &&
+    (row.workflow_run === null || Number.isInteger(row.workflow_run)) &&
+    (record !== "benchmark" || typeof row.observation_id === "string")
   );
+}
+
+export async function fetchRecordEntries(projectId: string, record: string): Promise<IndexEntry[]> {
+  const url = dataUrl(`index/${encodeURIComponent(projectId)}/${encodeURIComponent(record)}.jsonl`);
   const res = await fetch(url, { cache: "no-store" });
-  // The listing said this index exists, so a non-OK response is a failure to
-  // read it, not an absence of history. Rendering it as "no snapshots" blamed
-  // the producer for the reader's problem.
   if (!res.ok) {
     throw new Error(`Cannot read ${record} for ${projectId}: ${res.status} ${res.statusText}`);
   }
   const entries: IndexEntry[] = [];
-  for (const [index, line] of (await res.text()).split("\n").entries()) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
+  const text = await res.text();
+  if (text === "") return [];
+  for (const [index, line] of text.replace(/\n$/, "").split("\n").entries()) {
     try {
-      entries.push(JSON.parse(trimmed) as IndexEntry);
+      const row: unknown = JSON.parse(line);
+      if (!isIndexEntry(row, record)) throw new Error("Invalid published index entry");
+      entries.push(row);
     } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
       throw new Error(
-        `Cannot read ${record} for ${projectId}: malformed index at line ${index + 1}`,
+        `Cannot read ${record} for ${projectId}: malformed index at line ${index + 1}: ${reason}`,
         { cause },
       );
     }
@@ -89,25 +58,20 @@ export async function fetchRecordEntries(
   return entries;
 }
 
-/**
- * One snapshot body, or null.
- *
- * Total on purpose — it never rejects. One unreadable body should cost its own
- * panel, not the page: callers render "body unavailable" and move on. A
- * rejection used to escape here and leave every caller's `settled` flag false,
- * so a transient CDN failure left a skeleton on screen forever.
- */
-export async function fetchSnapshot<P>(entry: IndexEntry): Promise<Snapshot<P> | null> {
-  if (!entry.path) return null;
+export async function fetchSnapshot(entry: IndexEntry): Promise<Snapshot> {
   try {
     const res = await fetch(dataUrl(entry.path), { cache: "no-store" });
-    if (!res.ok) return null;
-    return (await res.json()) as Snapshot<P>;
-  } catch {
-    return null;
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    const data = asRecord(await res.json());
+    if (!data || !("payload" in data) || data.payload == null)
+      throw new Error("Missing snapshot payload");
+    return { payload: readPayload(data.payload, entry.producer) };
+  } catch (cause) {
+    return {
+      error: `Cannot read ${entry.path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+    };
   }
 }
-
 /** Index order is append order, so "current" is the newest timestamp, not the last line. */
 export function newestFirst(entries: IndexEntry[]): IndexEntry[] {
   return [...entries].sort((a, b) => (b.timestamp ?? "").localeCompare(a.timestamp ?? ""));
@@ -118,7 +82,7 @@ export function shortCommit(commit: string | undefined): string {
 }
 
 /** Coarse age, for a column the user scans rather than reads. */
-export function relativeTime(iso: string | undefined, now: Date = new Date()): string {
+export function relativeTime(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) return "—";
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return iso;

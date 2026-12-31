@@ -1,0 +1,4 @@
+{
+  "entry": ["src/index.tsx", "mock/data.mock.ts", "tests/**/*.test.ts", "tests/browser/*.spec.ts"],
+  "project": ["src/**/*.{ts,tsx}", "mock/**/*.ts", "tests/**/*.ts", "*.ts", "scripts/**/*.mjs"]
+}

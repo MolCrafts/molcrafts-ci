@@ -1,110 +1,129 @@
-"""Which jobs a CI run starts, from `.github/ci.toml` and where the run happens.
+"""Which jobs a CI run starts, from `.github/ci.toml` and the event.
 
-The rules, in full:
-
-- A pull request inside a fork is skipped: the push to that fork already ran
-  every check.
-- A push to a feature branch of MolCrafts runs the first leg of each check
-  (linux, the first Python). Every other run (dev, master, tags, pull
-  requests, forks, dispatches) runs every leg.
+- A push to master, or a tag, runs every check on every OS.
+- Any other run is every check on Linux: a pull request from a fork or Dependabot
+  (ci.yml skips the others), one into master before the merge, a manual run.
 - Each OS runs the first Python of a check; any further Python runs on the
   first OS only.
-- A push to the `[dashboard]` branch on MolCrafts publishes what each check
-  with a `dashboard` record measured, from its first leg.
+- On MolCrafts, a push to master publishes what each check with a `dashboard`
+  record measured, from its first leg.
 """
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from molcrafts_ci.config import OSES, Check, Config
 
-UPSTREAM_OWNER = "MolCrafts"
-INTEGRATION_BRANCHES = ("refs/heads/dev", "refs/heads/master", "refs/heads/main")
-
 
 @dataclass(frozen=True)
 class Event:
     """The facts about a run that decide its jobs (GitHub's `github` context)."""
 
-    owner: str
-    repository: str
     name: str
     ref: str
-    pr_head: str = ""
+    upstream: bool = True  # in MolCrafts, not in a fork
+
+    @classmethod
+    def from_environment(cls) -> Event:
+        return cls(
+            name=os.environ.get("GITHUB_EVENT_NAME", ""),
+            ref=os.environ.get("GITHUB_REF", ""),
+            upstream=os.environ.get("GITHUB_REPOSITORY_OWNER", "") == "MolCrafts",
+        )
 
     @property
-    def upstream(self) -> bool:
-        return self.owner == UPSTREAM_OWNER
+    def master(self) -> bool:
+        return self.name == "push" and self.ref == "refs/heads/master"
 
     @property
-    def fork_pull_request(self) -> bool:
-        return self.name == "pull_request" and self.pr_head == self.repository and not self.upstream
+    def final(self) -> bool:
+        return self.master or (self.name == "push" and self.ref.startswith("refs/tags/"))
+
+
+@dataclass(frozen=True)
+class Leg:
+    """One job: a check on one OS with one Python."""
+
+    check: Check
+    os: str
+    python: str
+    partners: bool = False
+    project: str = ""  # the dashboard project it publishes to
 
     @property
-    def feature_push(self) -> bool:
-        integration = self.ref in INTEGRATION_BRANCHES or self.ref.startswith("refs/tags/")
-        return self.upstream and self.name == "push" and not integration
+    def name(self) -> str:
+        label = [self.os] if len(self.check.os) > 1 else []
+        label += [self.python] if len(self.check.python) > 1 else []
+        return f"{self.check.name} ({', '.join(label)})" if label else self.check.name
+
+    def row(self) -> dict[str, Any]:
+        """The matrix row ci.yml reads."""
+        check = self.check
+        return {
+            "name": self.name,
+            "check": check.name,
+            "runs-on": OSES[self.os],
+            "python": self.python,
+            **self._node(),
+            **self._go(),
+            "rust": check.rust,
+            "pnpm": check.pnpm or "",
+            "wasm": check.wasm,
+            "partners": self.partners,
+            "junit": check.junit or "",
+            "cargo-test": check.cargo_test or "",
+            "coverage": check.coverage or "",
+            "dashboard": self.project,
+            "record": check.dashboard or "",
+            "setup": check.setup or "",
+            "timeout": check.timeout,
+            "cache": "\n".join(check.cache),
+        }
+
+    def _node(self) -> dict[str, str]:
+        node = self.check.node or ""
+        file = node if node.endswith(".nvmrc") else ""
+        lockfile = (Path(file).parent / "package-lock.json").as_posix() if node else ""
+        return {
+            "node-version": "" if file else node,
+            "node-version-file": file,
+            "node-lockfile": lockfile,
+        }
+
+    def _go(self) -> dict[str, str]:
+        go = self.check.go or ""
+        file = go if go.endswith("go.mod") else ""
+        return {"go-version": "" if file else go, "go-version-file": file}
 
 
-def legs(config: Config, event: Event, *, stages: tuple[str, ...]) -> list[dict[str, Any]]:
-    """The matrix rows for the `check` job: one per check, OS and Python."""
-    if event.fork_pull_request:
-        return []
-    rows: list[dict[str, Any]] = []
-    publishing = _publishing(config, event)
-    for check in config.checks:
-        if check.stage not in stages:
-            continue
-        expanded = _expand(check)
-        if event.feature_push:
-            expanded = expanded[:1]
-        for i, (os_name, python) in enumerate(expanded):
-            rows.append(_row(config, check, os_name, python, dashboard=publishing and i == 0))
-    return rows
+class Plan:
+    """The jobs of one run."""
 
+    def __init__(self, config: Config, event: Event) -> None:
+        self.config = config
+        self.event = event
 
-def _expand(check: Check) -> list[tuple[str, str]]:
-    pythons = check.python or ("",)
-    first, *rest = pythons
-    return [(os_name, first) for os_name in check.os] + [(check.os[0], p) for p in rest]
+    def legs(self) -> list[Leg]:
+        """One leg per check, OS and Python."""
+        return [leg for c in self.config.checks for leg in self._of(c)]
 
+    def _of(self, check: Check) -> list[Leg]:
+        first, *rest = check.python or ("",)
+        pairs = [(name, first) for name in check.os] + [(check.os[0], python) for python in rest]
+        if not self.event.final:
+            pairs = [pair for pair in pairs if pair[0] == "linux"]
+        partners = bool(self.config.partners)
+        return [
+            Leg(check, name, python, partners, self._project(check) if i == 0 else "")
+            for i, (name, python) in enumerate(pairs)
+        ]
 
-def _publishing(config: Config, event: Event) -> bool:
-    dashboard = config.dashboard
-    return (
-        dashboard is not None
-        and event.upstream
-        and event.name == "push"
-        and event.ref == f"refs/heads/{dashboard.branch}"
-    )
-
-
-def _row(config: Config, check: Check, os_name: str, python: str, *, dashboard: bool) -> dict:
-    label = []
-    if len(check.os) > 1:
-        label.append(os_name)
-    if len(check.python) > 1:
-        label.append(python)
-    node_file = check.node if check.node and check.node.endswith(".nvmrc") else ""
-    lockfile = (
-        Path(node_file).parent / "package-lock.json" if node_file else Path("package-lock.json")
-    )
-    return {
-        "name": f"{check.name} ({', '.join(label)})" if label else check.name,
-        "check": check.name,
-        "runs-on": OSES[os_name],
-        "python": python,
-        "node-version": "" if node_file else (check.node or ""),
-        "node-version-file": node_file,
-        "node-lockfile": lockfile.as_posix() if check.node else "",
-        "rust": check.rust,
-        "partners": bool(config.partners) and check.stage != "release",
-        "junit": check.junit or "",
-        "cargo-test": check.cargo_test or "",
-        "coverage": check.coverage or "",
-        "dashboard": config.dashboard.project if dashboard and check.dashboard else "",
-        "record": check.dashboard or "",
-    }
+    def _project(self, check: Check) -> str:
+        """Where CHECK publishes what it measured, if this run is history."""
+        dashboard = self.config.dashboard
+        publishes = dashboard and check.dashboard and self.event.upstream and self.event.master
+        return dashboard.project if dashboard and publishes else ""

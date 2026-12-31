@@ -1,77 +1,43 @@
 import { afterEach, describe, expect, it, rs } from "@rstest/core";
-
-import { projectsFromListing } from "@/lib/index-data";
-import {
-  fetchRecordEntries,
-  newestFirst,
-  relativeTime,
-  resolveRecord,
-  shortCommit,
-} from "@/lib/snapshot-data";
-import { RECORDS } from "@/plugins/records";
-
-const COVERAGE = RECORDS.find((r) => r.label === "Coverage")!.aliases;
+import { loadIndexListing, projectsFromListing } from "@/lib/index-data";
+import { fetchRecordEntries, newestFirst, relativeTime, shortCommit } from "@/lib/snapshot-data";
+import { entry } from "../fixtures/index-entry";
 
 describe("fetchRecordEntries", () => {
-  afterEach(() => rs.restoreAllMocks());
+  afterEach(() => {
+    rs.restoreAllMocks();
+  });
 
   it("reports a malformed line instead of showing incomplete history", async () => {
-    rs.spyOn(globalThis, "fetch").mockResolvedValue(new Response(
-      '{"snapshot_id":"old"}\n\n{broken\n',
-    ));
-    await expect(fetchRecordEntries("molpy", "tests")).rejects.toThrow(
-      "Cannot read tests for molpy: malformed index at line 3",
+    rs.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(`${JSON.stringify(entry())}\n{broken\n`),
     );
+    await expect(fetchRecordEntries("molpy", "tests")).rejects.toThrow("malformed index at line 2");
   });
-
-  it("reads valid entries and ignores blank lines", async () => {
-    rs.spyOn(globalThis, "fetch").mockResolvedValue(new Response(
-      '\n{"snapshot_id":"old"}\n\n{"snapshot_id":"new"}\n',
-    ));
-    await expect(fetchRecordEntries("molpy", "tests")).resolves.toEqual([
-      { snapshot_id: "old" }, { snapshot_id: "new" },
-    ]);
+  it("rejects a partial entry", async () => {
+    rs.spyOn(globalThis, "fetch").mockResolvedValue(new Response('{"snapshot_id":"only"}'));
+    await expect(fetchRecordEntries("molpy", "tests")).rejects.toThrow("malformed index at line 1");
+  });
+  it("reads the published entries", async () => {
+    const rows = [entry(), entry({ snapshot_id: "new" })];
+    rs.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(`${rows.map((row) => JSON.stringify(row)).join("\n")}\n`),
+    );
+    await expect(fetchRecordEntries("molpy", "tests")).resolves.toEqual(rows);
   });
 });
-
 describe("newestFirst", () => {
-  it("orders by timestamp, not by append order", () => {
-    // The index is appended to, so the last line is not necessarily current.
+  it("orders dated entries newest first and keeps undated entries last, without mutating the index", () => {
     const rows = [
-      { snapshot_id: "a", timestamp: "2026-09-18T09:12:00Z" },
-      { snapshot_id: "b", timestamp: "2026-09-20T08:05:00Z" },
+      entry({ timestamp: null }),
+      entry(),
+      entry({ timestamp: "2026-10-20T00:00:00Z" }),
     ];
-    expect(newestFirst(rows).map((r) => r.snapshot_id)).toEqual(["b", "a"]);
-  });
-
-  it("does not mutate its input", () => {
-    const rows = [{ timestamp: "2026-01-01T00:00:00Z" }, { timestamp: "2026-02-01T00:00:00Z" }];
     const before = [...rows];
-    newestFirst(rows);
+    expect(newestFirst(rows)).toEqual([rows[2], rows[1], rows[0]]);
     expect(rows).toEqual(before);
   });
-
-  it("tolerates entries with no timestamp", () => {
-    expect(newestFirst([{ snapshot_id: "x" }, { timestamp: "2026-01-01T00:00:00Z" }])).toHaveLength(
-      2,
-    );
-  });
 });
-
-describe("resolveRecord", () => {
-  it("returns the project's own spelling, not the alias asked for", () => {
-    expect(resolveRecord(["Coverage"], COVERAGE)).toBe("Coverage");
-  });
-
-  it("prefers the first alias that matches", () => {
-    expect(resolveRecord(["conv", "coverage"], COVERAGE)).toBe("coverage");
-  });
-
-  it("returns null when the project publishes none of them", () => {
-    expect(resolveRecord(["tests"], COVERAGE)).toBeNull();
-  });
-});
-
 describe("shortCommit", () => {
   it("takes seven characters", () => {
     expect(shortCommit("c3d4e5f60718293a4b5c6d7e8f901234")).toBe("c3d4e5f");
@@ -100,11 +66,8 @@ describe("relativeTime", () => {
 describe("projectsFromListing", () => {
   it("groups published index paths into projects and records", () => {
     const projects = projectsFromListing({
-      indexes: [
-        "data/index/molpy/tests.jsonl",
-        "data/index/molpy/coverage.jsonl",
-        "data/index/molrs/tests.jsonl",
-      ],
+      published: {},
+      indexes: ["index/molpy/tests.jsonl", "index/molpy/coverage.jsonl", "index/molrs/tests.jsonl"],
     });
     expect(projects).toEqual([
       { id: "molpy", records: ["coverage", "tests"] },
@@ -114,11 +77,7 @@ describe("projectsFromListing", () => {
 
   it("orders projects by newest published timestamp first", () => {
     const projects = projectsFromListing({
-      indexes: [
-        "data/index/molpy/tests.jsonl",
-        "data/index/molrs/tests.jsonl",
-        "data/index/alpha/tests.jsonl",
-      ],
+      indexes: ["index/molpy/tests.jsonl", "index/molrs/tests.jsonl", "index/alpha/tests.jsonl"],
       published: {
         molpy: "2026-09-20T10:00:00Z",
         molrs: "2026-09-21T10:00:00Z",
@@ -127,9 +86,26 @@ describe("projectsFromListing", () => {
     expect(projects.map((p) => p.id)).toEqual(["molrs", "molpy", "alpha"]);
   });
 
-  it("ignores paths that are not an index entry", () => {
-    expect(
-      projectsFromListing({ indexes: ["data/index/molpy", "README.md", "./data/index/x/y.jsonl"] }),
-    ).toEqual([{ id: "x", records: ["y"] }]);
+  it.each([
+    "README.md",
+    "data/index/x/y.jsonl",
+    "./index/x/y.jsonl",
+    "index/x",
+  ])("rejects invalid index path %s", (path) => {
+    expect(() => projectsFromListing({ indexes: [path], published: {} })).toThrow(path);
+  });
+});
+
+describe("loadIndexListing", () => {
+  afterEach(() => {
+    rs.restoreAllMocks();
+  });
+  it.each([
+    { indexes: [] },
+    { published: {} },
+    { indexes: [], published: [] },
+  ])("reports a malformed listing", async (listing) => {
+    rs.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(listing));
+    await expect(loadIndexListing()).rejects.toThrow("Invalid index listing");
   });
 });

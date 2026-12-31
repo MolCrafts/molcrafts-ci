@@ -1,35 +1,44 @@
-import { useEffect, useState } from "react";
-import type { ThemeMode } from "@molcrafts/ui";
+import { useState, useSyncExternalStore } from "react";
 
-const STORAGE_KEY = "molci.theme";
+export type ThemeChoice = "system" | ThemeMode;
+type ThemeMode = "light" | "dark";
+const key = "molci.colorMode";
+const system = window.matchMedia("(prefers-color-scheme: dark)");
 
-function preferred(): ThemeMode {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    /* private mode, blocked storage — fall through to the OS preference */
-  }
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+const contrast = window.matchMedia("(forced-colors: active)");
+function subscribeContrast(notify: () => void) {
+  contrast.addEventListener("change", notify);
+  return () => contrast.removeEventListener("change", notify);
+}
+function subscribe(notify: () => void) {
+  system.addEventListener("change", notify);
+  return () => system.removeEventListener("change", notify);
 }
 
-/**
- * Light or dark, remembered under the product's own key.
- *
- * Defaults to the OS preference rather than to light, so the first paint
- * matches the rest of the desktop. The UI package's ThemeToggle only renders the switch.
- */
-export function useThemePreference(): [ThemeMode, (theme: ThemeMode) => void] {
-  const [theme, setTheme] = useState<ThemeMode>(preferred);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
+export function useThemePreference() {
+  const highContrast = useSyncExternalStore(subscribeContrast, () => contrast.matches);
+  const dark = useSyncExternalStore(subscribe, () => system.matches);
+  const [choice, setChoice] = useState<ThemeChoice>(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, theme);
+      const stored = localStorage.getItem(key);
+      return stored === "dark" || stored === "light" ? stored : "system";
     } catch {
-      /* the class is applied either way; only the memory is lost */
+      return "system";
     }
-  }, [theme]);
-
-  return [theme, setTheme];
+  });
+  function select(mode: ThemeChoice) {
+    setChoice(mode);
+    try {
+      if (mode === "system") localStorage.removeItem(key);
+      else localStorage.setItem(key, mode);
+    } catch {
+      // The session choice also works when storage is disabled.
+    }
+  }
+  return {
+    choice,
+    mode: choice === "system" ? (dark ? ("dark" as const) : ("light" as const)) : choice,
+    setChoice: select,
+    highContrast,
+  };
 }

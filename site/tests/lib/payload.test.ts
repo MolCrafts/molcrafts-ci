@@ -5,14 +5,13 @@ import {
   formatNumber,
   formatPercent,
   readCoverage,
-  readMeasure,
+  readPayload,
   readScalars,
   readTests,
 } from "@/lib/payload";
 
-/* Payload shapes taken verbatim from the published fixtures in data/. */
+/* Representative published measurements. */
 const TESTS = { passed: 418, failed: 0, skipped: 0 };
-const TESTS_FAILING = { passed: 184, failed: 3 };
 const COVERAGE = {
   totals: { branches: 68.9, functions: 88.0, lines: 82.3, statements: 81.5 },
   files: [
@@ -30,9 +29,12 @@ describe("readTests", () => {
     expect(readTests(TESTS)).toEqual({ passed: 418, failed: 0, skipped: 0 });
   });
 
-  it("treats failures/errors as the failed count", () => {
-    expect(readTests({ failures: 2 })?.failed).toBe(2);
-    expect(readTests({ errors: 5 })?.failed).toBe(5);
+  it("does not call a run passed when it publishes no failed count", () => {
+    expect(readTests({ cases: 46, passed: 45 })).toBeNull();
+  });
+  it("requires the published failed count", () => {
+    expect(readTests({ failures: 2 })).toBeNull();
+    expect(readTests({ errors: 5 })).toBeNull();
   });
 
   it("returns null when there is no verdict to read", () => {
@@ -53,35 +55,47 @@ describe("readCoverage", () => {
     expect(readCoverage({ totals: { lines: 50 } })?.files).toEqual([]);
   });
 
-  it("drops file rows with no path rather than rendering blanks", () => {
-    const c = readCoverage({ totals: { lines: 1 }, files: [{ lines: 9 }, { path: "a.py" }] });
-    expect(c?.files.map((f) => f.path)).toEqual(["a.py"]);
+  it("reports an incomplete file row without silently dropping coverage", () => {
+    expect(() => readCoverage({ totals: { lines: 1 }, files: [{ lines: 9 }] })).toThrow(
+      "Missing path",
+    );
+    expect(() => readCoverage({ totals: { lines: 1 }, files: [{ path: "a.py" }] })).toThrow(
+      "Invalid uncovered lines for a.py",
+    );
   });
 });
 
 describe("readMeasure", () => {
   it("picks the number worth plotting, per shape not per record name", () => {
-    expect(readMeasure(TESTS)).toMatchObject({ label: "passed", value: 418 });
-    expect(readMeasure(COVERAGE)).toMatchObject({ label: "lines", value: 82.3, unit: "%" });
-    expect(readMeasure(BENCH_PYTEST)).toMatchObject({ label: "mean", value: 12.5, unit: "ns" });
+    expect(readPayload(TESTS).measure).toMatchObject({ label: "passed", value: 418 });
+    expect(readPayload(COVERAGE).measure).toMatchObject({ label: "lines", value: 82.3, unit: "%" });
+    expect(readPayload(BENCH_PYTEST).measure).toMatchObject({
+      label: "mean",
+      value: 12.5,
+      unit: "ns",
+    });
     // Charted at full precision, not re-parsed from the display string ("1.2e+7").
-    expect(readMeasure({ throughput: 12345678 })).toMatchObject({ value: 12345678 });
-    expect(readMeasure(REGRESSION)).toMatchObject({ label: "max abs error", value: 1.2e-8 });
+    expect(readPayload({ throughput: 12345678 }).measure).toMatchObject({ value: 12345678 });
+    expect(readPayload(REGRESSION).measure).toMatchObject({
+      label: "max abs error",
+      value: 1.2e-8,
+    });
   });
 
   it("knows which direction is an improvement", () => {
     // A benchmark getting slower is worse; a coverage percentage rising is better.
-    expect(readMeasure(BENCH_PYTEST)?.higherIsBetter).toBe(false);
-    expect(readMeasure(REGRESSION)?.higherIsBetter).toBe(false);
-    expect(readMeasure(COVERAGE)?.higherIsBetter).toBe(true);
+    expect(readPayload(BENCH_PYTEST).measure?.higherIsBetter).toBe(false);
+    expect(readPayload(REGRESSION).measure?.higherIsBetter).toBe(false);
+    expect(readPayload(COVERAGE).measure?.higherIsBetter).toBe(true);
+    expect(readPayload({ failed: 3, passed: 4 }).measure?.higherIsBetter).toBeNull();
   });
 
   it("returns null when a producer publishes no number", () => {
-    // molrs ships criterion `{suite}` and molrec ships `{schema_version}`:
+    // A producer can also publish descriptive fields without a measurement:
     // both real, both unplottable. The tile must say so rather than draw a
     // chart out of nothing.
-    expect(readMeasure(BENCH_CRITERION)).toBeNull();
-    expect(readMeasure(MOLREC)).toBeNull();
+    expect(readPayload(BENCH_CRITERION).measure).toBeNull();
+    expect(readPayload(MOLREC).measure).toBeNull();
   });
 });
 
@@ -96,6 +110,25 @@ describe("readScalars", () => {
     expect(readScalars(MOLREC)).toEqual([
       { label: "schema_version", value: "0.1.0", number: null },
     ]);
+  });
+});
+
+describe("nested fields", () => {
+  const nested = (raw: unknown) => {
+    const payload = readPayload(raw);
+    return payload.kind === "measurements" ? payload.nested : null;
+  };
+  it("keeps every list and deeper object a producer publishes", () => {
+    const failures = [{ case_id: "a", detail: "why" }];
+    expect(nested({ passed: 2, failed: 1, skipped: 0, failures })).toEqual([
+      { label: "failures", value: failures },
+    ]);
+    expect(nested({ metrics: { mean_ns: 1, bins: { a: 1 } } })).toEqual([
+      { label: "metrics.bins", value: { a: 1 } },
+    ]);
+  });
+  it("leaves out what is empty", () => {
+    expect(nested({ failures: [], note: null })).toEqual([]);
   });
 });
 

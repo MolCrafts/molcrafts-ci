@@ -1,7 +1,8 @@
 name: setup-molci
 description: >
   Put `molci` on PATH, installed from this same molcrafts-ci checkout, so the
-  CLI is exactly the version of the workflow or Action that called it.
+  CLI is exactly the version of the workflow or Action that called it. Its
+  own python3, without pip, comes first on PATH too: run setup-python after it.
 outputs:
   bin:
     description: Directory holding molci
@@ -9,7 +10,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+    - uses: astral-sh/setup-uv@v10.4.2
     - id: install
       shell: bash
       run: |

@@ -9,21 +9,15 @@ export interface RecordDescriptor {
   /** Tab id. `conv` is Coverage (Codecov replacement), not conformance. */
   id: string;
   label: string;
-  /** On-disk record names this tab answers to. */
-  aliases: string[];
+  record: string;
   order: number;
 }
 
 export const RECORDS: RecordDescriptor[] = [
-  { id: "tests", label: "Tests", aliases: ["tests", "test"], order: 10 },
-  { id: "conv", label: "Coverage", aliases: ["coverage", "cov", "conv"], order: 20 },
-  { id: "benchmark", label: "Benchmark", aliases: ["benchmark"], order: 30 },
-  { id: "regression", label: "Regression", aliases: ["regression", "numerical"], order: 40 },
-  { id: "molrec", label: "MolRec", aliases: ["molrec"], order: 50 },
-  { id: "conformance", label: "Conformance", aliases: ["conformance"], order: 60 },
+  { id: "tests", label: "Tests", record: "tests", order: 10 },
+  { id: "conv", label: "Coverage", record: "coverage", order: 20 },
+  { id: "benchmark", label: "Benchmark", record: "benchmark", order: 30 },
+  { id: "regression", label: "Regression", record: "regression", order: 40 },
+  { id: "molrec", label: "MolRec", record: "molrec", order: 50 },
+  { id: "conformance", label: "Conformance", record: "conformance", order: 60 },
 ];
-
-export function recordMatches(records: string[], aliases: string[]): boolean {
-  const set = new Set(records.map((k) => k.toLowerCase()));
-  return aliases.some((a) => set.has(a.toLowerCase()));
-}

@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
-import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,13 +20,12 @@ VERSION = "1.7.12"
 
 
 def actionlint() -> Path:
-    system = {"Linux": "linux", "Darwin": "darwin", "Windows": "windows"}[platform.system()]
+    system = {"Linux": "linux", "Darwin": "darwin"}[platform.system()]
     arch = {"x86_64": "amd64", "AMD64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[
         platform.machine()
     ]
-    suffix = "zip" if system == "windows" else "tar.gz"
-    name = f"actionlint_{VERSION}_{system}_{arch}.{suffix}"
-    target = ROOT / ".tools" / ("actionlint.exe" if system == "windows" else "actionlint")
+    name = f"actionlint_{VERSION}_{system}_{arch}.tar.gz"
+    target = ROOT / ".tools" / "actionlint"
     stamp = target.with_suffix(".version")
     if target.is_file() and stamp.is_file() and stamp.read_text(encoding="utf-8") == VERSION:
         return target
@@ -43,15 +41,11 @@ def actionlint() -> Path:
     if hashlib.sha256(data).hexdigest() != checksums[name]:
         raise ValueError("actionlint archive checksum mismatch")
     target.parent.mkdir(exist_ok=True)
-    if suffix == "zip":
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            target.write_bytes(archive.read(target.name))
-    else:
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-            member = archive.extractfile(target.name)
-            if member is None:
-                raise ValueError("actionlint archive lacks executable")
-            target.write_bytes(member.read())
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        member = archive.extractfile(target.name)
+        if member is None:
+            raise ValueError("actionlint archive lacks executable")
+        target.write_bytes(member.read())
     target.chmod(0o755)
     stamp.write_text(VERSION, encoding="utf-8")
     return target

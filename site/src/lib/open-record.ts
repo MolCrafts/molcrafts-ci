@@ -7,11 +7,10 @@ import { pluginForRecord } from "@/plugins/registry";
  * go through here, so record→tab resolution has one owner.
  */
 export function openRecord(
-  projectId: string,
   record: string,
-  snapshotId?: string | null,
-): { tab: string; snapshot?: string | null } | null {
-  const tab = pluginForRecord(projectId, record)?.id;
+  snapshotId?: string,
+): { tab: string; snapshot?: string } | null {
+  const tab = pluginForRecord(record)?.id;
   if (!tab) return null;
   if (snapshotId === undefined) return { tab };
   return { tab, snapshot: snapshotId };

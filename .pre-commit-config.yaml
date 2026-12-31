@@ -1,10 +1,12 @@
-# The checks of .github/ci.toml, by stage: `pre-commit` ones on every commit,
-# `pre-push` ones before a push. CI runs all of them.
+# On commit: the staged files. On push: the pushed files, then every check of
+# .github/ci.toml that the push can break. GitHub repeats them.
 default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit, pre-push]
+fail_fast: true
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -14,20 +16,20 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=512]
-
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        files: ^(src|tests|scripts|actions)/
+      - id: ruff-format
+        files: ^(src|tests|scripts|actions)/
   - repo: local
     hooks:
-      - id: molci-pre-commit
-        name: molci check --stage pre-commit
-        entry: uv run --locked --extra dev molci check --stage pre-commit
+      - id: molci
+        name: molci push
+        entry: uv run --locked --extra dev molci push
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-commit]
-      - id: molci-pre-push
-        name: molci check --stage pre-push
-        entry: uv run --locked --extra dev molci check --stage pre-push
-        language: system
-        pass_filenames: false
-        always_run: true
+        verbose: true
         stages: [pre-push]

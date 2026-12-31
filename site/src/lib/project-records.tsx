@@ -1,70 +1,52 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-
-import { fetchRecordEntries, fetchSnapshot, newestFirst } from "@/lib/snapshot-data";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import {
-  profilesOf,
+  presentationOf,
+  type RecordSummary,
   STATUS_ORDER,
   summarise,
   unreadable,
-  type RecordSummary,
 } from "@/lib/record-summary";
+import {
+  fetchRecordEntries,
+  fetchSnapshot,
+  type IndexEntry,
+  newestFirst,
+  type Snapshot,
+} from "@/lib/snapshot-data";
 import type { ProjectContext } from "@/plugins/types";
 
-export interface ProjectRecordsState {
+interface ProjectRecordsState {
   /** null while the project's indexes are still being read. */
   records: RecordSummary[] | null;
   /** Union of every profile the project publishes under, sorted. */
   profiles: string[];
+  refresh: (record?: string) => void;
   error: string | null;
+  readSnapshot: (entry: IndexEntry) => Promise<Snapshot>;
 }
 
-const ProjectRecordsContext = createContext<ProjectRecordsState>({
-  records: null,
-  profiles: [],
-  error: null,
-});
-
-/**
- * How many generations the overview charts.
- *
- * One request per generation per record, so this is a real cost on a project
- * with a long history. Twelve is the sparkline's point count and enough to see
- * a direction.
- */
-const HISTORY_DEPTH = 12;
+const ProjectRecordsContext = createContext<ProjectRecordsState | null>(null);
 
 async function loadRecords(
-  project: ProjectContext,
+  indexes: Map<string, Promise<IndexEntry[]>>,
+  readSnapshot: ProjectRecordsState["readSnapshot"],
   preferredProfile: string | null,
 ): Promise<RecordSummary[]> {
   const summaries = await Promise.all(
-    project.records.map(async (record) => {
-      let entries;
+    Array.from(indexes, async ([record, request]) => {
+      let entries: IndexEntry[];
       try {
-        entries = newestFirst(await fetchRecordEntries(project.id, record));
+        entries = await request;
       } catch (err: unknown) {
         return unreadable(record, err instanceof Error ? err.message : String(err));
       }
-      const profiles = profilesOf(entries);
-      // Resolve the profile *before* capping history. Taking the newest N across
-      // every machine and then filtering leaves a dual-profile record with one
-      // or two points and a flat sparkline.
-      const profile =
-        preferredProfile && profiles.includes(preferredProfile)
-          ? preferredProfile
-          : (entries[0]?.profile ?? null);
-      const focused = entries.filter((e) => (e.profile ?? null) === profile);
-      const bodies = await Promise.all(
-        focused.slice(0, HISTORY_DEPTH).map(async (entry) => ({
-          entry,
-          snapshot: await fetchSnapshot(entry),
-        })),
-      );
-      return summarise(record, entries, bodies, preferredProfile);
+      return summarise(record, entries, preferredProfile, readSnapshot);
     }),
   );
   return summaries.sort(
-    (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
+    (a, b) =>
+      STATUS_ORDER.indexOf(presentationOf(a.status)) -
+      STATUS_ORDER.indexOf(presentationOf(b.status)),
   );
 }
 
@@ -85,49 +67,88 @@ export function ProjectRecordsProvider({
   profile: string | null;
   children: ReactNode;
 }) {
-  const [records, setRecords] = useState<RecordSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const projectId = project?.id ?? null;
-  const recordKey = project?.records.join(",") ?? "";
-
-  useEffect(() => {
-    if (!project) {
-      setRecords([]);
-      setError(null);
-      return;
+  const [revision, setRevision] = useState(0);
+  const cache = useMemo(() => {
+    const bodies = new Map<string, { record: string; request: Promise<Snapshot> }>();
+    function readSnapshot(entry: IndexEntry) {
+      const cached = bodies.get(entry.path);
+      if (cached) return cached.request;
+      const request = fetchSnapshot(entry);
+      bodies.set(entry.path, { record: entry.record, request });
+      return request;
     }
+    return { project, bodies, indexes: new Map<string, Promise<IndexEntry[]>>(), readSnapshot };
+  }, [project]);
+  const [result, setResult] = useState<{
+    cache: typeof cache;
+    revision: number;
+    profile: string | null;
+    records: RecordSummary[];
+    error: string | null;
+  } | null>(null);
+  useEffect(() => {
+    const { project } = cache;
+    if (project)
+      for (const record of project.records) {
+        if (!cache.indexes.has(record))
+          cache.indexes.set(record, fetchRecordEntries(project.id, record).then(newestFirst));
+      }
     let cancelled = false;
-    setRecords(null);
-    setError(null);
-    loadRecords(project, profile)
+    loadRecords(cache.indexes, cache.readSnapshot, profile)
       .then((next) => {
-        if (!cancelled) setRecords(next);
+        if (!cancelled) setResult({ cache, revision, profile, records: next, error: null });
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
-          setRecords([]);
+          setResult({
+            cache,
+            revision,
+            profile,
+            records: [],
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
       });
     return () => {
       cancelled = true;
     };
-    // Keyed on id + record set rather than on `project`: the object identity
-    // changes on every parent render, but only those two decide which files
-    // to read, and re-running on identity alone would refetch continuously.
-  }, [projectId, recordKey, profile]);
+  }, [cache, profile, revision]);
 
+  const projectResult = result?.cache === cache && result.revision === revision ? result : null;
+  const current = projectResult?.profile === profile ? projectResult : null;
+  const records = current?.records ?? null,
+    error = current?.error ?? null;
   const profiles = useMemo(
-    () => [...new Set((records ?? []).flatMap((s) => s.profiles))].sort(),
-    [records],
+    () => [...new Set(projectResult?.records.flatMap((r) => r.profiles))].sort(),
+    [projectResult],
   );
 
-  const value = useMemo(() => ({ records, profiles, error }), [records, profiles, error]);
-
-  return (
-    <ProjectRecordsContext.Provider value={value}>{children}</ProjectRecordsContext.Provider>
+  const value = useMemo(
+    () => ({
+      records,
+      profiles,
+      error,
+      refresh: (record?: string) => {
+        if (record) {
+          cache.indexes.delete(record);
+          for (const [path, body] of cache.bodies)
+            if (body.record === record) cache.bodies.delete(path);
+        } else {
+          cache.indexes.clear();
+          cache.bodies.clear();
+        }
+        setRevision((n) => n + 1);
+      },
+      readSnapshot: cache.readSnapshot,
+    }),
+    [records, profiles, error, cache],
   );
+
+  return <ProjectRecordsContext.Provider value={value}>{children}</ProjectRecordsContext.Provider>;
 }
 
-export const useProjectRecords = (): ProjectRecordsState => useContext(ProjectRecordsContext);
+export function useProjectRecords() {
+  const context = useContext(ProjectRecordsContext);
+  if (!context) throw new Error("Missing project records provider");
+  return context;
+}

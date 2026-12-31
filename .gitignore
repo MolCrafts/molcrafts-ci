@@ -8,8 +8,9 @@ dist/
 .coverage
 htmlcov/
 site/node_modules/
+site/.cache/
 site/dist/
-site/public/data/
+.DS_Store
 
 # Scratch root for scripts/seed_mock_data.py. Mock snapshots carry invented
 # commit SHAs and must never reach the tracked data/ tree.
@@ -20,7 +21,7 @@ site/public/data/
 coverage.json
 junit.xml
 
-# The published index lives on the `data` branch, fetched by site/scripts/fetch-data.mjs
+# Local snapshot data
 /data/
 
 # actionlint, downloaded by scripts/actionlint.py.
