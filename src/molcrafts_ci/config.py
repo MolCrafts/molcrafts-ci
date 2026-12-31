@@ -182,7 +182,6 @@ class _Reader:
         tools = self.tools(data.get("tools", {}))
         partners = [self.partner(*item) for item in self.table(data, "partners").items()]
         checks = tuple(self.check(*item, tools) for item in self.table(data, "check").items())
-        checks = tuple(c for c in checks if c.os)  # TRANSITION: a check for Windows only
         if not checks:
             raise ConfigError(f"{self.path}: no [check.<name>] table; list at least one check")
         return Config(
@@ -270,10 +269,6 @@ class _Reader:
         key = f"check.{name}"
         if not NAME.fullmatch(name):
             raise self.fail(key, "a check name is lower case, digits and dashes")
-        # TRANSITION: until no repository says `stage` or `windows`.
-        spec = {name: value for name, value in spec.items() if name != "stage"}
-        if "windows" in spec.get("os", ()):
-            spec = spec | {"os": [name for name in spec["os"] if name != "windows"]}
         self.keys(
             spec,
             key,
@@ -327,7 +322,7 @@ class _Reader:
 
     def oses(self, value: Any, key: str) -> tuple[str, ...]:
         items = [value] if isinstance(value, str) else value
-        if not isinstance(items, list) or any(o not in OSES for o in items):  # TRANSITION: empty
+        if not isinstance(items, list) or not items or any(o not in OSES for o in items):
             raise self.fail(key, f"must list some of {', '.join(OSES)}")
         return tuple(dict.fromkeys(items))
 
