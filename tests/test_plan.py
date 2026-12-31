@@ -29,6 +29,7 @@ CONFIG = Config.parse(
             "site": {"run": "npm test", "node": "site/.nvmrc", "paths": ["site/*"]},
             "server": {"run": "go test ./...", "go": "../molq/go.mod"},
             "wasm": {"run": "wasm-pack test", "go": "1.26", "wasm": True},
+            "ui": {"run": "pnpm test", "pnpm": "../ui/package.json"},
         },
         "dashboard": {"project": "molpy"},
     },
@@ -44,6 +45,7 @@ LINUX = [
     "site",
     "server",
     "wasm",
+    "ui",
 ]
 
 
@@ -68,6 +70,7 @@ def test_master_and_tags_run_every_leg(event: Event) -> None:
         "site",
         "server",
         "wasm",
+        "ui",
     ]
     assert rows[2]["runs-on"] == "macos-latest"
     assert (rows[1]["setup"], rows[1]["timeout"]) == ("scripts/setup.sh", 45)
@@ -123,6 +126,11 @@ def test_go_is_a_version_or_a_go_mod_and_wasm_is_a_switch() -> None:
         "wasm": ("1.26", "", True),
         "site": ("", "", False),
     }
+
+
+def test_pnpm_is_the_file_that_names_its_version() -> None:
+    rows = {r["check"]: r["pnpm"] for r in legs(CONFIG, MASTER)}
+    assert (rows["ui"], rows["site"]) == ("../ui/package.json", "")
 
 
 def test_the_workflow_reads_only_what_the_plan_writes() -> None:

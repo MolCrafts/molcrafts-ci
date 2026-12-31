@@ -52,7 +52,7 @@ run = "uv run --locked mkdocs build --strict"
 run = "uvx pre-commit run --all-files"
 ```
 
-GitHub installs Python, Node, Rust, Go and the wasm tools that `[tools]` or a check
+GitHub installs Python, Node, pnpm, Rust, Go and the wasm tools that `[tools]` or a check
 names. A `setup` script builds what the check needs; it installs none of them.
 
 `.pre-commit-config.yaml`, the commit hooks, and `molci push` as the last one:

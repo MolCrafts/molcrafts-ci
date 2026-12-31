@@ -42,7 +42,7 @@ paths = [
   "uv.lock",
   ".pre-commit-config.yaml",
 ]
-python = ["3.12", "3.13"]
+python = ["3.12", "3.14"]
 run = "uv run --locked --extra dev pytest -q --junitxml=.ci-out/junit.xml --cov=molcrafts_ci --cov-branch --cov-report=json:.ci-out/coverage.json"
 junit = ".ci-out/junit.xml"
 coverage = ".ci-out/coverage.json"

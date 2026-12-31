@@ -103,6 +103,11 @@ jobs:
           # setup-node would turn its npm cache on by itself, and fail without a lockfile.
           package-manager-cache: ${{ hashFiles(matrix.node-lockfile) != '' }}
 
+      - if: matrix.pnpm != ''
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: ${{ matrix.pnpm }}
+
       - if: matrix.go-version != '' || matrix.go-version-file != ''
         uses: actions/setup-go@v7.1.0
         with:

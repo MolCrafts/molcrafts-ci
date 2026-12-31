@@ -53,7 +53,7 @@ uvx pre-commit install
 
 The repository checks itself with its own [`.github/ci.toml`](.github/ci.toml):
 `molci check` without arguments also builds and tests the dashboard and runs
-its browser tests. The dashboard needs Node.js 22 and is built separately:
+its browser tests. The dashboard needs Node.js 26 and is built separately:
 
 ```bash
 npm --prefix site ci

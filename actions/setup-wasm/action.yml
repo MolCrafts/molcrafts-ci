@@ -11,12 +11,12 @@ runs:
   steps:
     - uses: actions/setup-node@v7.2.0
       with:
-        node-version: "24"
+        node-version: "26"
         registry-url: ${{ inputs.registry-url }}
         # On by itself, it fails in a repository without a lockfile.
         package-manager-cache: "false"
     # A binary install; `cargo install wasm-pack` is a 1-2 min cold compile.
-    - uses: taiki-e/install-action@v2.90.3
+    - uses: taiki-e/install-action@v2.91.13
       with:
         tool: wasm-pack@0.15.0
     - shell: bash
